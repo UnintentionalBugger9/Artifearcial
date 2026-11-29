@@ -4,6 +4,7 @@ import { createElementEffectAnimations, playElementEffect, preloadElementEffects
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
 import { getMarkedGroundAreas, mapEditorImage, setActorFeetOrigin } from './groundAreas.js'
 import { addSceneMarginBackdrop, fitSceneCamera } from './sceneViewport.js'
+import { createPPrompt, showPortalChoice } from './portalChoice.js'
 
 const W = 1100, H = 620
 const FONT = 'Bricolage Grotesque, sans-serif'
@@ -17,7 +18,7 @@ const SHEETS = [
 
 export default class WaterLevel extends Phaser.Scene {
   constructor() { super('WaterLevel') }
-  init(data) { this.levelData = data }
+  init(data) { this.levelData = data; this.fromScene4 = Boolean(data?.fromScene4) }
   preload() {
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'water')
@@ -33,13 +34,14 @@ export default class WaterLevel extends Phaser.Scene {
   create() {
     this.phase = 'intro'; this.view = this.add.container(); this.shurikenShots = []; this.bubbles = []; this.aiBubbleShots = []
     this.makeAnimations(); createElementEffectAnimations(this, 'water'); this.fitCamera(); this.scale.on('resize', this.fitCamera, this)
-    this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,C,E,ENTER,ESC')
+    this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,C,E,P,ENTER,ESC')
     initAbilityMenu(this, 3, 'water')
     this.input.keyboard.on('keydown-ENTER', () => this.advanceDialogue())
     this.input.keyboard.on('keydown-ESC', () => this.exitLevel())
     this.input.keyboard.on('keydown-C', () => this.startCanvas())
     this.input.keyboard.on('keyup-C', () => this.finishCanvas())
     this.input.keyboard.on('keydown-E', () => this.tryAbsorb())
+    this.input.keyboard.on('keydown-P', () => this.useBoxPortal())
     this.input.on('pointerdown', this.pointerDown, this)
     this.input.on('pointermove', this.pointerMove, this)
     this.input.on('pointerup', this.pointerUp, this)
@@ -47,7 +49,8 @@ export default class WaterLevel extends Phaser.Scene {
       this.scale.off('resize', this.fitCamera, this)
       this.game.canvas.style.filter = ''
     })
-    this.showDialogue('AI-PT', 'Trying to fight you really overheated me. I need to cool down, and this pond should do it.', () => this.beginBattle())
+    if (this.fromScene4) this.beginBattle()
+    else this.showDialogue('AI-PT', 'Trying to fight you really overheated me. I need to cool down, and this pond should do it.', () => this.beginBattle())
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
@@ -110,7 +113,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.aiNextAttackAt = this.time.now + 1000; this.waterReady = 0; this.projectileReady = 0
     this.playerChannel = null; this.aiChannel = null; this.aiBusy = false; this.aiAttackToken = 0
     this.playerSlowUntil = 0; this.aiSlowUntil = 0; this.aiBubbleShots = []; this.aiHitReady = 0
-    this.waterLayers = []; this.waterTiles = []; this.tub = null
+    this.waterLayers = []; this.waterTiles = []; this.tub = null; this.leaf = null; this.lbox = null; this.boxDropped = false; this.boxLanded = false
     this.platforms = getMarkedGroundAreas(this.levelData, W, H, true).sort((a, b) => a.left - b.left)
     const data = this.levelData
     addSceneMarginBackdrop(this, data, W, H)
@@ -122,6 +125,8 @@ export default class WaterLevel extends Phaser.Scene {
         .setScale(transform.scaleX, transform.scaleY).setDepth(index === 0 ? 0 : 3)
       if (item.crop) image.setCrop(item.crop.x, item.crop.y, item.crop.width, item.crop.height)
       if (/^tub(?:\.|$)/.test(name)) this.tub = image
+      if (/^leaf(?:\.|$)/.test(name)) this.leaf = image
+      if (/^lbox(?:\.|$)/.test(name)) this.lbox = image
       if (/tile08|tile19|tile45/.test(name)) this.addWaterTile(image)
     })
     this.finishWaterLayers()
@@ -157,6 +162,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.aiWaterFill = this.add.rectangle(W - 282, 88, 0, 12, 0xffad5a).setOrigin(0).setDepth(21)
     this.controls = this.label(22, H - 55, 'A/D or LEFT/RIGHT move · Space jump · Shift dash · K parry · J water shuriken / hold for tsunami\nHold C and draw a bubble · Near the tub, press E to absorb while AI-PT is slowed', 15).setBackgroundColor('#153a4a').setPadding(6).setDepth(20)
     this.absorbPrompt = this.label(0, 0, 'E  ABSORB', 17).setOrigin(0.5).setBackgroundColor('#176a83').setPadding(9).setDepth(24).setVisible(false)
+    this.boxPrompt = createPPrompt(this, () => this.useBoxPortal())
     this.canvasInk = this.add.graphics().setDepth(30)
     this.updateHud()
     this.time.delayedCall(2000, () => {
@@ -387,7 +393,11 @@ export default class WaterLevel extends Phaser.Scene {
     })
   }
   waterAttack(tsunami) {
-    if (this.activeAbility !== 'water') { performPowerAttack(this, this.activeAbility, tsunami); return }
+    if (this.activeAbility !== 'water') {
+      if (this.activeAbility === 'wind' && this.tryWindLeaf()) return
+      performPowerAttack(this, this.activeAbility, tsunami)
+      return
+    }
     this.attackReady = this.time.now + (tsunami ? 1150 : 450); this.animate(this.player, 'mc-attack', 330)
     if (tsunami) {
       const wave = playElementEffect(this, 'water', 'ult', this.player.x + this.player.face * 120, this.player.y - 45, {
@@ -401,6 +411,45 @@ export default class WaterLevel extends Phaser.Scene {
       })
       this.shurikenShots.push({ sprite: shot, vx: this.player.face * 570, expires: this.time.now + 1600 })
     }
+  }
+  tryWindLeaf() {
+    if (!this.leaf || !this.lbox || this.boxDropped) return false
+    const dx = this.leaf.x - this.player.x
+    if (dx * this.player.face < -25 || dx * this.player.face > 480 || Math.abs(this.leaf.y - (this.player.y - 75)) > 170) return false
+    this.boxDropped = true
+    this.attackReady = this.time.now + 500
+    this.animate(this.player, 'mc-attack', 350)
+    const gust = this.add.circle(this.player.x + this.player.face * 30, this.player.y - 75, 18, 0x94e5ff, 0.8)
+      .setStrokeStyle(3, 0xe7fbff).setDepth(18)
+    this.tweens.add({ targets: gust, x: this.leaf.x, y: this.leaf.y, duration: 400, onComplete: () => {
+      gust.destroy()
+      if (this.phase !== 'battle') return
+      this.leaf.setAlpha(0.4)
+      const floor = this.platforms.filter(platform => this.lbox.x >= platform.left && this.lbox.x <= platform.right && platform.y >= this.lbox.y)
+        .sort((a, b) => a.y - b.y)[0] || this.platforms.reduce((best, platform) => Math.abs(platform.y - this.lbox.y) < Math.abs(best.y - this.lbox.y) ? platform : best, this.platforms[0])
+      this.lbox.setDepth(14)
+      this.tweens.add({ targets: this.lbox, y: floor.y - this.lbox.displayHeight / 2, duration: 700, ease: 'Quad.easeIn',
+        onComplete: () => { this.boxLanded = true },
+      })
+    } })
+    return true
+  }
+  useBoxPortal() {
+    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4) return
+    if (Phaser.Math.Distance.Between(this.player.x, this.player.y - 65, this.lbox.x, this.lbox.y) > 120) return
+    showPortalChoice(this, 'Enter portal?', '', () => {
+      this.registry.set('lightning-sacrifice', false)
+      this.registry.set('scene3-return-data', this.levelData)
+      this.scene.stop('BattleScene3')
+      this.scene.start('BattleScene4', { autoStartLevel: true })
+    })
+  }
+  enterNextScene() {
+    if (this.phase !== 'battle') return
+    this.phase = 'transition'
+    const next = this.registry.get('lightning-sacrifice') ? 'BattleScene6' : 'BattleScene5'
+    this.scene.stop('BattleScene3')
+    this.scene.start(next, { autoStartLevel: true })
   }
   damageAI(amount, duration = 2000, teleportBehindPlayer = false) {
     if (this.phase !== 'battle') return
@@ -523,6 +572,10 @@ export default class WaterLevel extends Phaser.Scene {
     this.absorbPrompt.setVisible(this.nearTub(p))
     this.absorbPrompt.setText(this.canAbsorb(p, ai) ? 'E  ABSORB' : 'SLOW AI-PT FIRST')
     this.absorbPrompt.setPosition(this.tub.x, this.tub.y - this.tub.displayHeight / 2 - 24)
+    const nearBox = !this.fromScene4 && this.boxLanded && this.lbox && Phaser.Math.Distance.Between(p.x, p.y - 65, this.lbox.x, this.lbox.y) < 120
+    this.boxPrompt.setVisible(Boolean(nearBox))
+    if (nearBox) this.boxPrompt.setPosition(this.lbox.x, this.lbox.y - this.lbox.displayHeight / 2 - 28)
+    if (this.fromScene4 && move > 0 && p.x >= W - 35) this.enterNextScene()
     this.updateHud()
   }  integrate(actor, dt) {
     const previousY = actor.y

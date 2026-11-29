@@ -13,6 +13,8 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       this.assetList = SCENE_ASSETS[this.sceneName] || []
     }
 
+    init(data) { this.entryData = data || {} }
+
     preload() {
       this.load.image(this.backgroundKey, backgroundPath)
       this.assetList.forEach((asset, index) => this.load.image(`${this.scene.key}-asset-${index}`, asset.url))

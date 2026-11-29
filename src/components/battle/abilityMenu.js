@@ -33,7 +33,9 @@ export function preloadAbilityMenu(scene) {
 }
 
 export function initAbilityMenu(scene, sceneNumber, defaultPower) {
-  scene.unlockedAbilities = PROGRESSION[sceneNumber] || ['wind']
+  scene.unlockedAbilities = scene.registry.get('lightning-sacrifice') && sceneNumber >= 3
+    ? ['wind', 'lightning']
+    : PROGRESSION[sceneNumber] || ['wind']
   const savedPower = scene.registry.get('active-ability')
   scene.activeAbility = scene.unlockedAbilities.includes(savedPower) ? savedPower : defaultPower
   scene.input.keyboard.on('keydown-N', event => {

@@ -12,6 +12,7 @@ import BattleScene6 from './components/battle/scene6.jsx'
 import WindLevel from './components/battle/windLevel.js'
 import FireLevel from './components/battle/fireLevel.js'
 import WaterLevel from './components/battle/waterLevel.js'
+import Scene4Level from './components/battle/scene4Level.js'
 import Scene5Level from './components/battle/scene5Level.js'
 import Scene6Level from './components/battle/scene6Level.js'
 import './App.css'
@@ -26,7 +27,7 @@ function App() {
       type: Phaser.AUTO,
       parent: gameHost.current,
       backgroundColor: '#111014',
-      scene: [StartScene, CutsceneStart, ChatScene, BattleScene1, BattleScene2, BattleScene3, BattleScene4, BattleScene5, BattleScene6, WindLevel, FireLevel, WaterLevel, Scene5Level, Scene6Level],
+      scene: [StartScene, CutsceneStart, ChatScene, BattleScene1, BattleScene2, BattleScene3, BattleScene4, BattleScene5, BattleScene6, WindLevel, FireLevel, WaterLevel, Scene4Level, Scene5Level, Scene6Level],
       scale: {
         mode: Phaser.Scale.RESIZE,
         width: window.innerWidth,
