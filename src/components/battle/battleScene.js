@@ -21,6 +21,9 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
 
     create() {
       this.background = this.add.image(0, 0, this.backgroundKey).setOrigin(0.5)
+      this.background.setData('cropRect', { x: 0, y: 0, width: this.background.width, height: this.background.height })
+      this.backgroundStretchX = 1
+      this.backgroundStretchY = 1
       this.menuButton = this.add.text(26, 24, '\u2190  MENU', {
         fontFamily: FONT,
         fontSize: '16px',
@@ -74,6 +77,21 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       this.gridSize = 32
       this.gridOn = false
       this.grid = this.add.graphics().setDepth(5)
+      this.groundMode = false
+      this.groundMarkers = []
+      this.groundMarkerSize = { width: this.scale.width, height: this.scale.height }
+      this.groundEdit = null
+      this.groundMarkerGraphics = this.add.graphics().setDepth(900)
+      this.groundPreview = this.add.graphics().setDepth(901)
+      this.groundModeButton = this.add.text(26, 70, 'MARK GROUND', {
+        fontFamily: FONT, fontSize: '14px', color: '#ffffff', backgroundColor: '#15736d', padding: 8,
+      }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.groundModeButton.on('pointerdown', () => {
+        this.groundMode = !this.groundMode
+        this.groundModeButton.setText(this.groundMode ? 'GROUND MODE: ON' : 'MARK GROUND')
+        this.dropHint.setText(this.groundMode ? 'Drag to add ground · drag a line to move · drag an endpoint to resize · Shift-click to remove' : 'Drop image files to add movable objects')
+        this.groundPreview.clear()
+      })
       this.gridButton = this.add.text(26, 110, 'GRID OFF', { fontFamily: FONT, fontSize: '14px', color: '#fff', backgroundColor: '#00000099', padding: 8 }).setInteractive({ useHandCursor: true }).setDepth(1000)
       this.gridButton.on('pointerdown', () => {
         this.gridOn = !this.gridOn
@@ -111,24 +129,103 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       this.selectedSizeUp = this.add.text(100, 238, '+ SIZE', { fontFamily: FONT, fontSize: '13px', color: '#fff', backgroundColor: '#00000099', padding: 8 }).setInteractive({ useHandCursor: true }).setDepth(1000)
       this.selectedSizeDown.on('pointerdown', () => this.resizeSelected(0.9))
       this.selectedSizeUp.on('pointerdown', () => this.resizeSelected(1.1))
+      this.editBackgroundButton = this.add.text(26, 282, 'EDIT BACKGROUND', { fontFamily: FONT, fontSize: '13px', color: '#fff', backgroundColor: '#5434bb', padding: 8 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.editBackgroundButton.on('pointerdown', () => { this.selectedObject = this.background; this.selectedIsBackground = true; this.updateSelectedSize() })
+      this.duplicateButton = this.add.text(26, 322, 'DUPLICATE', { fontFamily: FONT, fontSize: '13px', color: '#fff', backgroundColor: '#00000099', padding: 8 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.duplicateButton.on('pointerdown', () => this.duplicateSelected())
+      this.widthLabel = this.add.text(26, 364, 'WIDTH', { fontFamily: FONT, fontSize: '12px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setDepth(1000)
+      this.widthDown = this.add.text(94, 364, '−', { fontFamily: FONT, fontSize: '15px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.widthUp = this.add.text(130, 364, '+', { fontFamily: FONT, fontSize: '15px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.heightLabel = this.add.text(26, 404, 'HEIGHT', { fontFamily: FONT, fontSize: '12px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setDepth(1000)
+      this.heightDown = this.add.text(94, 404, '−', { fontFamily: FONT, fontSize: '15px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.heightUp = this.add.text(130, 404, '+', { fontFamily: FONT, fontSize: '15px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+      this.widthDown.on('pointerdown', () => this.stretchSelected('x', 0.9))
+      this.widthUp.on('pointerdown', () => this.stretchSelected('x', 1.1))
+      this.heightDown.on('pointerdown', () => this.stretchSelected('y', 0.9))
+      this.heightUp.on('pointerdown', () => this.stretchSelected('y', 1.1))
+      this.cropButtons = [
+        ['CROP L', 'left'], ['CROP R', 'right'], ['CROP T', 'top'], ['CROP B', 'bottom'], ['RESET CROP', 'reset'],
+      ].map(([label, side]) => {
+        const button = this.add.text(26, 0, label, { fontFamily: FONT, fontSize: '12px', color: '#fff', backgroundColor: '#00000099', padding: 7 }).setInteractive({ useHandCursor: true }).setDepth(1000)
+        button.on('pointerdown', () => this.cropSelected(side))
+        return button
+      })
       this.selectedObject = null
 
       this.input.on('gameobjectdown', (_pointer, gameObject) => {
         if (gameObject.getData('sceneImage')) {
           this.selectedObject = gameObject
+          this.selectedIsBackground = false
           this.updateSelectedSize()
         }
       })
       this.input.on('pointerdown', (pointer, currentlyOver) => {
+        if (this.groundMode) {
+          const overUi = currentlyOver?.some(object => !object.getData?.('sceneImage') && object !== this.background)
+          if (overUi) return
+          if (pointer.event?.shiftKey) {
+            const nearest = this.groundMarkers.findIndex(mark => pointer.x >= Math.min(mark.x1, mark.x2) - 16 && pointer.x <= Math.max(mark.x1, mark.x2) + 16 && Math.abs(pointer.y - mark.y) < 18)
+            if (nearest >= 0) { this.pushUndo(); this.groundMarkers.splice(nearest, 1); this.drawGroundMarkers() }
+            return
+          }
+          const markerIndex = this.groundMarkers.findIndex(mark => pointer.x >= Math.min(mark.x1, mark.x2) - 12 && pointer.x <= Math.max(mark.x1, mark.x2) + 12 && Math.abs(pointer.y - mark.y) < 16)
+          if (markerIndex >= 0) {
+            const mark = this.groundMarkers[markerIndex]
+            const endpoint = Math.abs(pointer.x - mark.x1) < 16 ? 'left' : Math.abs(pointer.x - mark.x2) < 16 ? 'right' : 'move'
+            this.pushUndo()
+            this.groundEdit = { markerIndex, endpoint, pointerId: pointer.id, startX: pointer.x, startY: pointer.y, original: { ...mark } }
+            return
+          }
+          this.groundDragStart = { x: pointer.x, y: pointer.y, pointerId: pointer.id }
+          this.drawGroundPreview(pointer.x)
+          return
+        }
         if (this.pendingAsset === undefined || currentlyOver?.length) return
         this.addCatalogAsset(this.pendingAsset, pointer.x, pointer.y)
         this.pendingAsset = undefined
         this.dropHint.setText('Drop image files to add movable objects')
       })
+      this.input.on('pointermove', pointer => {
+        if (this.groundMode && this.groundEdit?.pointerId === pointer.id) {
+          const edit = this.groundEdit, original = edit.original
+          const mark = this.groundMarkers[edit.markerIndex]
+          if (edit.endpoint === 'move') {
+            const dx = Phaser.Math.Clamp(pointer.x - edit.startX, -original.x1, this.scale.width - original.x2)
+            const dy = Phaser.Math.Clamp(pointer.y - edit.startY, -original.y, this.scale.height - original.y)
+            mark.x1 = original.x1 + dx; mark.x2 = original.x2 + dx; mark.y = original.y + dy
+          } else if (edit.endpoint === 'left') {
+            mark.x1 = Phaser.Math.Clamp(pointer.x, 0, mark.x2 - 24); mark.y = Phaser.Math.Clamp(pointer.y, 0, this.scale.height)
+          } else {
+            mark.x2 = Phaser.Math.Clamp(pointer.x, mark.x1 + 24, this.scale.width); mark.y = Phaser.Math.Clamp(pointer.y, 0, this.scale.height)
+          }
+          this.drawGroundMarkers()
+          return
+        }
+        if (this.groundMode && this.groundDragStart?.pointerId === pointer.id) this.drawGroundPreview(pointer.x)
+      })
+      this.input.on('pointerup', pointer => {
+        if (this.groundEdit?.pointerId === pointer.id) {
+          this.groundEdit = null
+          this.groundMarkerSize = { width: this.scale.width, height: this.scale.height }
+          this.drawGroundMarkers()
+          return
+        }
+        if (!this.groundMode || !this.groundDragStart) return
+        const start = this.groundDragStart
+        this.groundDragStart = null; this.groundPreview.clear()
+        const x1 = Math.min(start.x, pointer.x), x2 = Math.max(start.x, pointer.x)
+        if (x2 - x1 < 24) return
+        this.pushUndo()
+        this.groundMarkers.push({ x1, x2, y: start.y })
+        this.groundMarkerSize = { width: this.scale.width, height: this.scale.height }
+        this.drawGroundMarkers()
+      })
       this.input.on('dragstart', (_pointer, gameObject) => {
+        if (this.groundMode) return
         if (gameObject.getData('sceneImage')) this.pushUndo()
       })
       this.input.on('drag', (_pointer, gameObject, dragX, dragY) => {
+        if (this.groundMode) return
         const halfWidth = gameObject.displayWidth / 2
         const halfHeight = gameObject.displayHeight / 2
         gameObject.setPosition(
@@ -146,6 +243,9 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       })
       this.input.keyboard.on('keydown-Y', (event) => {
         if (event.ctrlKey || event.metaKey) { event.preventDefault(); this.redo() }
+      })
+      this.input.keyboard.on('keydown-D', (event) => {
+        if (event.ctrlKey || event.metaKey) { event.preventDefault(); this.duplicateSelected() }
       })
       this.scale.on('resize', this.layout, this)
       this.bindImageDrop()
@@ -209,9 +309,12 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
 
     layout() {
       const { width, height } = this.scale
+      this.resizeGroundMarkers(width, height)
       const scale = Math.max(width / this.background.width, height / this.background.height)
       this.background.setScale(scale).setPosition(width / 2, height / 2)
+      this.background.setScale(scale * this.backgroundStretchX, scale * this.backgroundStretchY)
       this.menuButton.setPosition(26, 24)
+      this.groundModeButton.setPosition(26, 70)
       this.dropHint.setPosition(width / 2, 22)
       this.doneButton.setPosition(width - this.doneButton.width - 24, 22)
       this.assetsButton.setPosition(width - this.doneButton.width - this.assetsButton.width - 38, 22)
@@ -223,7 +326,35 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
         this.clampImage(this.selectedObject)
         this.updateSelectedSize()
       }
+      this.drawGroundMarkers()
       sceneContent?.layout?.(this, width, height)
+    }
+
+    resizeGroundMarkers(width, height) {
+      const previous = this.groundMarkerSize
+      if (!previous?.width || !previous?.height || (previous.width === width && previous.height === height)) return
+      const sx = width / previous.width, sy = height / previous.height
+      this.groundMarkers = this.groundMarkers.map(mark => ({ x1: mark.x1 * sx, x2: mark.x2 * sx, y: mark.y * sy }))
+      this.groundMarkerSize = { width, height }
+    }
+
+    drawGroundPreview(pointerX) {
+      if (!this.groundDragStart) return
+      this.groundPreview.clear().lineStyle(8, 0x6bf5d4, 0.95)
+        .lineBetween(this.groundDragStart.x, this.groundDragStart.y, pointerX, this.groundDragStart.y)
+      this.groundPreview.fillStyle(0xffffff, 0.95).fillCircle(this.groundDragStart.x, this.groundDragStart.y, 6)
+        .fillCircle(pointerX, this.groundDragStart.y, 6)
+    }
+
+    drawGroundMarkers() {
+      if (!this.groundMarkerGraphics || !this.groundModeButton) return
+      this.groundMarkerGraphics.clear()
+      if (!this.groundMarkers.length) return
+      this.groundMarkerGraphics.lineStyle(7, 0x30e0bd, 0.9).fillStyle(0x30e0bd, 0.95)
+      this.groundMarkers.forEach(mark => {
+        this.groundMarkerGraphics.lineBetween(mark.x1, mark.y, mark.x2, mark.y)
+        this.groundMarkerGraphics.fillCircle(mark.x1, mark.y, 6).fillCircle(mark.x2, mark.y, 6)
+      })
     }
 
     clampImage(image) {
@@ -241,6 +372,49 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       }
     }
 
+    stretchSelected(axis, multiplier) {
+      if (!this.selectedObject?.active) return
+      this.pushUndo()
+      if (this.selectedIsBackground) {
+        if (axis === 'x') this.backgroundStretchX *= multiplier
+        else this.backgroundStretchY *= multiplier
+        this.layout()
+      } else if (axis === 'x') this.selectedObject.setScale(this.selectedObject.scaleX * multiplier, this.selectedObject.scaleY)
+      else this.selectedObject.setScale(this.selectedObject.scaleX, this.selectedObject.scaleY * multiplier)
+      this.updateSelectedSize()
+    }
+
+    duplicateSelected() {
+      if (!this.selectedObject?.active || this.selectedIsBackground) return
+      this.pushUndo()
+      const source = this.selectedObject
+      const copy = this.add.image(source.x + 24, source.y + 24, source.texture.key)
+        .setDepth(10).setScale(source.scaleX, source.scaleY)
+        .setData('sceneImage', true).setData('cropRect', source.getData('cropRect'))
+        .setInteractive({ useHandCursor: true })
+      this.input.setDraggable(copy)
+      this.clampImage(copy)
+      this.selectedObject = copy
+      this.selectedIsBackground = false
+      this.updateSelectedSize()
+    }
+
+    cropSelected(edge) {
+      if (!this.selectedObject?.active) return
+      this.pushUndo()
+      const image = this.selectedObject
+      const crop = { ...(image.getData('cropRect') || { x: 0, y: 0, width: image.width, height: image.height }) }
+      const dx = image.width * 0.05
+      const dy = image.height * 0.05
+      if (edge === 'reset') Object.assign(crop, { x: 0, y: 0, width: image.width, height: image.height })
+      else if (edge === 'left' && crop.width > dx * 2) { crop.x += dx; crop.width -= dx }
+      else if (edge === 'right' && crop.width > dx * 2) crop.width -= dx
+      else if (edge === 'top' && crop.height > dy * 2) { crop.y += dy; crop.height -= dy }
+      else if (edge === 'bottom' && crop.height > dy * 2) crop.height -= dy
+      image.setData('cropRect', crop).setCrop(crop.x, crop.y, crop.width, crop.height)
+      this.layout()
+    }
+
     resizeSelected(multiplier) {
       if (!this.selectedObject?.active) return
       this.pushUndo()
@@ -252,7 +426,10 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
     }
 
     captureState() {
-      return this.children.list.filter((item) => item.getData?.('sceneImage')).map((image) => ({ image, x: image.x, y: image.y, scaleX: image.scaleX, scaleY: image.scaleY }))
+      const state = this.children.list.filter((item) => item.getData?.('sceneImage')).map((image) => ({ image, x: image.x, y: image.y, scaleX: image.scaleX, scaleY: image.scaleY }))
+      state.groundMarkers = this.groundMarkers.map(mark => ({ ...mark }))
+      state.groundMarkerSize = { ...this.groundMarkerSize }
+      return state
     }
 
     pushUndo() {
@@ -265,6 +442,10 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       const keep = new Set(state.map((item) => item.image))
       this.children.list.filter((item) => item.getData?.('sceneImage')).forEach((item) => item.setVisible(keep.has(item)))
       state.forEach(({ image, x, y, scaleX, scaleY }) => image.active && image.setVisible(true).setPosition(x, y).setScale(scaleX, scaleY))
+      this.groundMarkers = (state.groundMarkers || []).map(mark => ({ ...mark }))
+      this.groundMarkerSize = { ...(state.groundMarkerSize || { width: this.scale.width, height: this.scale.height }) }
+      this.resizeGroundMarkers(this.scale.width, this.scale.height)
+      this.drawGroundMarkers()
       this.selectedObject = null
     }
 
@@ -302,12 +483,24 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
       } catch {
         localStorage.removeItem(`artifearcia:${this.scene.key}:objects`)
       }
+      try {
+        const savedGround = JSON.parse(localStorage.getItem(`artifearcia:${this.scene.key}:ground`) || 'null')
+        if (savedGround) {
+          this.groundMarkers = Array.isArray(savedGround) ? savedGround : savedGround.markers || []
+          this.groundMarkerSize = Array.isArray(savedGround) ? { width: this.scale.width, height: this.scale.height } : savedGround.size
+          this.resizeGroundMarkers(this.scale.width, this.scale.height)
+          this.drawGroundMarkers()
+        }
+      } catch {
+        localStorage.removeItem(`artifearcia:${this.scene.key}:ground`)
+      }
     }
 
     saveScene() {
       const objects = this.children.list.filter((item) => item.getData?.('sceneImage') && item.visible)
         .map((item) => ({ texture: item.texture.key, x: item.x, y: item.y, scale: item.scaleX }))
       localStorage.setItem(`artifearcia:${this.scene.key}:objects`, JSON.stringify(objects))
+      localStorage.setItem(`artifearcia:${this.scene.key}:ground`, JSON.stringify({ markers: this.groundMarkers, size: { width: this.scale.width, height: this.scale.height } }))
       this.scene.start('StartScene')
     }
 
