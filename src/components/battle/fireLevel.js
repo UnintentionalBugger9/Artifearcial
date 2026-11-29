@@ -177,10 +177,11 @@ export default class FireLevel extends Phaser.Scene {
     if (Math.abs(x - this.ai.x) < 130) this.damageAI(12)
   }
   useBarrel() {
-    if (this.phase !== 'battle' || !this.nearBarrel) return
+    if ((this.phase !== 'battle' && this.phase !== 'exit-walk') || !this.nearBarrel) return
+    const returnPhase = this.phase
     this.phase = 'prank-popup'
     showBlurredMessage(this, 'AI-PT seems to have pranked you by giving you an object with no reward', {
-      onContinue: () => { this.phase = 'battle' },
+      onContinue: () => { this.phase = returnPhase },
     })
   }
   updateHud() { updateCombatHud(this) }

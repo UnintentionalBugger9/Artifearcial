@@ -63,10 +63,11 @@ export default class Scene4Level extends Phaser.Scene {
     this.hp = 100
     createCombatHud(this, { showAi: false })
     this.prompt = createPPrompt(this, () => this.useOrb())
-    this.hint = this.add.text(22, 90, 'Walk to the lightning orb and press P. Move right to continue.', {
-      fontFamily: FONT, fontSize: '16px', color: '#ffffff', backgroundColor: '#1d1933', padding: 8,
-    }).setDepth(30)
-    if (!this.orb) this.hint.setText('Place the lightning orb in the Scene 4 editor, then start the level.')
+    if (!this.orb) {
+      this.add.text(W / 2, H / 2, 'Place the lightning orb in the Scene 4 editor, then start the level.', {
+        fontFamily: FONT, fontSize: '20px', color: '#ffffff', backgroundColor: '#1d1933', padding: 12,
+      }).setOrigin(0.5).setDepth(30)
+    }
   }
   fitCamera() { fitSceneCamera(this, W, H, '#151323') }
   useOrb() {
@@ -76,11 +77,9 @@ export default class Scene4Level extends Phaser.Scene {
       () => {
         this.registry.set('lightning-sacrifice', true)
         this.registry.set('active-ability', 'lightning')
-        this.hint.setText('Wind and Lightning equipped. Walk right through the water area to Scene 6.')
       },
       () => {
         this.registry.set('lightning-sacrifice', false)
-        this.hint.setText('Keep your gems. Walk right through the water area to Scene 5.')
       })
   }
   update(_time, delta) {

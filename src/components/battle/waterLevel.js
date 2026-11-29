@@ -149,7 +149,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.player = this.actor(leftPlatform.left + 36, leftPlatform.y, 'mc-idle', leftPlatform)
     const homePlatform = this.platforms.reduce((best, platform) =>
       Math.abs(platform.y - this.tub.y) < Math.abs(best.y - this.tub.y) ? platform : best,
-    this.platforms[0])
+      this.platforms[0])
     const homeInset = Math.min(24, (homePlatform.right - homePlatform.left) / 3)
     const homeX = Phaser.Math.Clamp(this.tub.x + 96, homePlatform.left + homeInset, homePlatform.right - homeInset)
     this.ai = this.actor(homeX, homePlatform.y, 'ai-idle', homePlatform)
@@ -407,7 +407,7 @@ export default class WaterLevel extends Phaser.Scene {
     return { left: image.x - halfW, top: image.y - halfH, right: image.x + halfW, bottom: image.y + halfH }
   }
   tryWindLeaf(stroke) {
-    if (!this.leaf || !this.lbox || this.boxDropped || this.fromScene4 || this.phase !== 'battle') return false
+    if (!this.leaf || !this.lbox || this.boxDropped || this.fromScene4 || (this.phase !== 'battle' && this.phase !== 'exit-walk')) return false
     const leaves = (this.leaves?.length ? this.leaves : [this.leaf]).slice().sort((a, b) => a.x - b.x)
     let hit = null
     if (stroke) {
@@ -439,13 +439,14 @@ export default class WaterLevel extends Phaser.Scene {
       || this.platforms.filter(floor => floor.active !== false && floor.y > box.bottom + 2).sort((a, b) => a.y - b.y)[0]
     const floorY = below?.y ?? Math.max(box.bottom + 60, H - 45)
     this.lbox.setDepth(14)
-    this.tweens.add({ targets: this.lbox, y: this.lbox.y + floorY - box.bottom, duration: 700, ease: 'Quad.easeIn',
+    this.tweens.add({
+      targets: this.lbox, y: this.lbox.y + floorY - box.bottom, duration: 700, ease: 'Quad.easeIn',
       onComplete: () => { this.boxLanded = true; this.useBoxPortal(true) },
     })
     return true
   }
   useBoxPortal(fromCanvas = false) {
-    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4) return
+    if ((this.phase !== 'battle' && this.phase !== 'exit-walk') || !this.boxLanded || !this.lbox || !this.player || this.fromScene4) return
     if (!fromCanvas && Phaser.Math.Distance.Between(this.player.x, this.player.y - 65, this.lbox.x, this.lbox.y) > 120) return
     showPortalChoice(this, 'Enter portal?', '', () => {
       this.registry.set('lightning-sacrifice', false)
@@ -620,7 +621,7 @@ export default class WaterLevel extends Phaser.Scene {
     if (nearBox) this.boxPrompt.setPosition(this.lbox.x, this.lbox.y - this.lbox.displayHeight / 2 - 28)
     if (this.fromScene4 && move > 0 && p.x >= W - 35) this.enterNextScene()
     this.updateHud()
-  }  integrate(actor, dt) {
+  } integrate(actor, dt) {
     const previousY = actor.y
     if (actor === this.ai && Number.isFinite(actor.windFallFrom)) {
       actor.windPeakY = Math.min(actor.windPeakY ?? actor.windFallFrom, actor.y)

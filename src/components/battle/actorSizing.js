@@ -1,7 +1,7 @@
 // Match visible head-to-feet height, not the differently padded sheet rectangles.
 export function actorFrameStyle(key, idleSize = 145) {
   const villain = /(?:ai|villain)/i.test(key)
-  if (/mc-attack$/.test(key)) return { size: idleSize * 178 / 215, originY: 236 / 256 }
+  if (/mc-(?:attack|absorb)$/.test(key)) return { size: idleSize * 178 / 215, originY: 236 / 256 }
   if (/^(?:ai-attack|s6-ai-sword)$/.test(key)) return { size: idleSize * 512 / 256 * 188 / 176, originY: 481 / 512 }
   return { size: idleSize, originY: (villain ? 223 : 218) / 256 }
 }

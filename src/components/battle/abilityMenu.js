@@ -45,7 +45,7 @@ export function initAbilityMenu(scene, sceneNumber, defaultPower) {
   scene.input.keyboard.on('keydown-N', event => {
     if (event?.repeat) return
     if (scene.abilityMenuOpen) closeAbilityMenu(scene)
-    else if (scene.phase === 'battle') openAbilityMenu(scene)
+    else if (scene.phase === 'battle' || scene.phase === 'exit-walk') openAbilityMenu(scene)
   })
   scene.events.once('shutdown', () => {
     closeAbilityMenu(scene)
@@ -77,7 +77,7 @@ function clearGameplayBlur(scene) {
 }
 
 function openAbilityMenu(scene) {
-  if (scene.abilityMenuOpen || scene.phase !== 'battle') return
+  if (scene.abilityMenuOpen || (scene.phase !== 'battle' && scene.phase !== 'exit-walk')) return
   scene.abilityMenuOpen = true
   scene.phaseBeforeAbilityMenu = scene.phase
   scene.phase = 'ability-menu'

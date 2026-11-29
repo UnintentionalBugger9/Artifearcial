@@ -4,16 +4,17 @@ import { strokeTouchesBox } from './strokeHit.js'
 
 export function installPowerCanvas(scene) {
   scene.aiFrozenUntil = 0
-  let stroke = null, ink = null, shade = null, power, ready = 0, resume = null
+  let stroke = null, ink = null, shade = null, power, ready = 0, resume = null, prevPhase = 'battle'
   const point = p => scene.cameras.main.getWorldPoint(p.x, p.y)
   const restore = () => {
     ink?.destroy(); shade?.destroy(); ink = null; shade = null
     resume?.(); resume = null
   }
-  scene.cancelPowerCanvas = () => { if (scene.phase === 'power-canvas') { restore(); stroke = null; scene.phase = 'battle' } }
+  scene.cancelPowerCanvas = () => { if (scene.phase === 'power-canvas') { restore(); stroke = null; scene.phase = prevPhase } }
   scene.input.keyboard.on('keydown-C', event => {
-    if (event.repeat || scene.phase !== 'battle' || scene.time.now < ready) return
+    if (event.repeat || (scene.phase !== 'battle' && scene.phase !== 'exit-walk') || scene.time.now < ready) return
     power = scene.activeAbility
+    prevPhase = scene.phase
     scene.phase = 'power-canvas'; stroke = []
     resume = pauseGameplay(scene, { grayscale: true })
     shade = scene.add.rectangle(550, 310, 1100, 620, 0x000000, 0.35).setDepth(300)
@@ -33,12 +34,12 @@ export function installPowerCanvas(scene) {
   })
   const castStroke = () => {
     if (scene.phase !== 'power-canvas' || !stroke.length) return
-    restore(); scene.phase = 'battle'; ready = scene.time.now + 1400
+    restore(); scene.phase = prevPhase; ready = scene.time.now + 1400
     const end = stroke.at(-1), ai = scene.ai
     if (power === 'earth' && scene.eraseDrawnGround) { scene.eraseDrawnGround(stroke); return }
     if (power === 'wind' && scene.tryWindLeaf?.(stroke)) return
     playElementEffect(scene, power, power === 'ice' ? 'freeze' : 'draw', end.x, end.y, { lifespan: 2000, depth: 35 })
-    if (!ai) {
+    if (!ai || prevPhase === 'exit-walk') {
       for (const shot of scene.projectiles || []) if (shot.image && Math.hypot(shot.image.x - end.x, shot.image.y - end.y) < 160) scene.resetProjectile?.(shot)
       return
     }
