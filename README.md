@@ -34,7 +34,7 @@ A 2D action-platformer and creative-battle game where a graphic designer fights 
 
 ---
 
-## Special Mechanism: Hidden Lightning Level Protocol
+## Special Mechanism: Hidden Lightning Level Domino Protocol
 
 An optional secret route lets you unlock **Lightning** early, **skip the Ice level (Scene 5)**, and **restrict your powers to two (`Wind` and `Lightning`)**:
 
