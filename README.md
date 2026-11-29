@@ -17,6 +17,10 @@ A 2D action-platformer and creative-battle game where a graphic designer fights 
 
 ---
 
+
+## Controls
+Controls are present in options along with how to play 
+
 ## Mechanics
 
 - **Combat & Movement**: Move (`A`/`D` or `Left`/`Right`), jump (`Space`), dash (`Shift`), parry (`K`), and attack (`J`, or hold `J` at `100` power bar for an elemental ultimate/combo).
@@ -38,12 +42,12 @@ A 2D action-platformer and creative-battle game where a graphic designer fights 
 
 An optional secret route lets you unlock **Lightning** early, **skip the Ice level (Scene 5)**, and **restrict your powers to two (`Wind` and `Lightning`)**:
 
-1. **Trigger in Scene 3 ([waterLevel.js](src/components/battle/waterLevel.js), [powerCanvas.js](src/components/battle/powerCanvas.js))**:
+1. **Trigger in Scene 3**:
    - Use **Wind** (`C` canvas stroke or `J` attack) on the left `leaf` (`tryWindLeaf`) to drop `lbox` onto the ground.
    - Interact (`P` / `"Enter portal?"`) to save Scene 3's snapshot in `registry['scene3-return-data']` and launch **Scene 4 (`Scene4Level`)**.
-2. **Sacrifice Choice in Scene 4 ([scene4Level.js](src/components/battle/scene4Level.js))**:
+2. **Sacrifice Choice in Scene 4**:
    - Interact with the `lightning orb` (`P`). Accepting the sacrifice sets:
    - Removal of fire, water and ice gem
-3. **Skip Ice Level ([waterLevel.js](src/components/battle/waterLevel.js))**:
+3. **Skip Ice Level**:
    - Ice level is entirely skipped
 
