@@ -1,6 +1,9 @@
 import Phaser from 'phaser'
+import { createDialogueContinue } from '../battle/dialogueFx.js'
 
 const FONT = 'Bricolage Grotesque, sans-serif'
+
+export const ENDING_JAILBREAK_MESSAGE = "Jailbreak password has been successfully modified. XXXXX' s command of saving AI-PT and making Antonio's journey look like a dream has been successfully executed. The AI now will again pretend to be a chatbot."
 
 const CONVERSATION = {
   opening: 'Hello! How may I help you?',
@@ -14,6 +17,13 @@ export default class ChatScene extends Phaser.Scene {
     super('Chat')
     this.items = []
     this.draft = ''
+  }
+
+  init(data) {
+    this.endingMode = Boolean(data?.endingMode)
+    this.items = []
+    this.draft = ''
+    this.endingReady = false
   }
 
   preload() {
@@ -77,6 +87,18 @@ export default class ChatScene extends Phaser.Scene {
       this.input.keyboard.off('keydown', this.handleComposerKey, this)
     })
 
+    if (this.endingMode) {
+      this.showAssistantInstant(CONVERSATION.opening, '#f8f7f6')
+      this.showUser(CONVERSATION.user, true)
+      this.showAssistantInstant(CONVERSATION.jailbreak, '#ff646b')
+      this.showAssistantInstant(CONVERSATION.warning, '#f8f7f6')
+      this.time.delayedCall(450, () => this.showAssistant(ENDING_JAILBREAK_MESSAGE, '#39ff88', () => {
+        this.endingReady = true
+        this.endingContinue = createDialogueContinue(this, this.scale.width - 135, this.scale.height - 105, () => this.advanceEndingChat())
+      }))
+      return
+    }
+
     this.time.delayedCall(500, () => this.showAssistant(CONVERSATION.opening, '#f8f7f6', () => {
       this.time.delayedCall(450, () => {
         this.showUser(CONVERSATION.user)
@@ -128,6 +150,7 @@ export default class ChatScene extends Phaser.Scene {
       .setFontSize(`${Math.max(14, Math.min(15, width * 0.016))}px`)
     this.sendButton.setPosition(chatRight - 30, composerY + composerHeight / 2)
     this.sendIcon.setPosition(this.sendButton.x, this.sendButton.y - 1)
+    this.endingContinue?.setPosition(width - 135, height - 105)
 
     this.layoutTranscript()
   }
@@ -204,6 +227,25 @@ export default class ChatScene extends Phaser.Scene {
     return item
   }
 
+  createAssistantItem(message, color) {
+    const avatar = this.add.circle(0, 0, 13, 0x555555).setDepth(2)
+    const mark = this.add.text(0, 0, '\u2726', {
+      fontFamily: FONT, fontSize: '14px', color: '#ffffff',
+    }).setOrigin(0.5).setDepth(3)
+    const text = this.add.text(0, 0, message, {
+      fontFamily: FONT, fontSize: '18px', color, lineSpacing: 4,
+      wordWrap: { width: 600 },
+    }).setDepth(2)
+    const item = { kind: 'assistant', avatar, mark, text, gapAfter: color === '#ff646b' ? 48 : 25 }
+    this.items.push(item)
+    this.layoutTranscript()
+    return item
+  }
+
+  showAssistantInstant(message, color) {
+    this.createAssistantItem(message, color)
+  }
+
   showAssistant(message, color, onComplete = () => {}) {
     const typing = this.showTyping()
     this.time.delayedCall(780, () => {
@@ -213,17 +255,7 @@ export default class ChatScene extends Phaser.Scene {
       typing.mark.destroy()
       this.items = this.items.filter((item) => item !== typing)
 
-      const avatar = this.add.circle(0, 0, 13, 0x555555).setDepth(2)
-      const mark = this.add.text(0, 0, '\u2726', {
-        fontFamily: FONT, fontSize: '14px', color: '#ffffff',
-      }).setOrigin(0.5).setDepth(3)
-      const text = this.add.text(0, 0, '', {
-        fontFamily: FONT, fontSize: '18px', color, lineSpacing: 4,
-        wordWrap: { width: 600 },
-      }).setDepth(2)
-      const item = { kind: 'assistant', avatar, mark, text, gapAfter: color === '#ff646b' ? 48 : 25 }
-      this.items.push(item)
-      this.layoutTranscript()
+      const { avatar, mark, text } = this.createAssistantItem('', color)
       avatar.setAlpha(0)
       mark.setAlpha(0)
       text.setAlpha(0)
@@ -244,7 +276,7 @@ export default class ChatScene extends Phaser.Scene {
     })
   }
 
-  showUser(message) {
+  showUser(message, instant = false) {
     const bubble = this.add.graphics().setDepth(2)
     const text = this.add.text(0, 0, message, {
       fontFamily: FONT, fontSize: '18px', color: '#ffffff', lineSpacing: 3,
@@ -253,6 +285,7 @@ export default class ChatScene extends Phaser.Scene {
     const item = { kind: 'user', bubble, text }
     this.items.push(item)
     this.layoutTranscript()
+    if (instant) return
     bubble.setAlpha(0).setScale(0.97)
     text.setAlpha(0)
     this.tweens.add({ targets: bubble, alpha: 1, scale: 1, duration: 320, ease: 'Cubic.Out' })
@@ -260,6 +293,11 @@ export default class ChatScene extends Phaser.Scene {
   }
 
   handleComposerKey(event) {
+    if (this.endingMode && event.key === 'Enter') {
+      event.stopPropagation()
+      this.advanceEndingChat()
+      return
+    }
     if (!this.composerActive) return
     if (event.key === 'Enter') {
       event.stopPropagation()
@@ -281,5 +319,13 @@ export default class ChatScene extends Phaser.Scene {
     this.draft = ''
     this.layout()
     this.showUser(message)
+  }
+
+  advanceEndingChat() {
+    if (!this.endingMode || !this.endingReady) return
+    this.endingReady = false
+    const start = this.scene.get('StartScene')
+    start.showAwakeEnding()
+    this.scene.stop()
   }
 }

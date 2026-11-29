@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createDialogueContinue } from '../battle/dialogueFx.js'
 
 const PROMPTS = [
   { text: 'Hello how may i help you', color: '#f8f5f3' },
@@ -16,6 +17,8 @@ export default class StartScene extends Phaser.Scene {
   preload() {
     this.load.image('room', '/start/home%20bg.png')
     this.load.image('laptop', '/start/laptop.png')
+    this.load.image('ending-sleeping', '/ending/guy%20sleeping.png')
+    this.load.image('ending-awake', '/ending/guy%20woken%20up.png')
     this.load.svg('plus-icon', '/start/plus.svg')
     this.load.svg('microphone-icon', '/start/microphone.svg')
   }
@@ -45,7 +48,7 @@ export default class StartScene extends Phaser.Scene {
       color: '#bb8be8',
     }).setOrigin(0.5)
 
-    this.menuButtons = ['Start', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6'].map((label) => {
+    this.menuButtons = ['Start', 'End Scene', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6'].map((label) => {
       const hover = this.add.graphics().setVisible(false)
       const text = this.add.text(0, 0, label, {
         fontFamily: 'Bricolage Grotesque, sans-serif',
@@ -58,6 +61,8 @@ export default class StartScene extends Phaser.Scene {
       hitArea.on('pointerdown', () => {
         if (label === 'Start') {
           this.scene.start('CutsceneStart')
+        } else if (label === 'End Scene') {
+          this.startEndingSequence()
         } else if (label.startsWith('Scene ')) {
           this.scene.start(`BattleScene${label.slice(-1)}`)
         } else {
@@ -70,10 +75,19 @@ export default class StartScene extends Phaser.Scene {
     this.layout()
     this.scale.on('resize', this.layout, this)
     this.startPromptLoop()
+    this.input.keyboard.on('keydown-ENTER', this.advanceEndingSequence, this)
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off('resize', this.layout, this)
+      this.input.keyboard.off('keydown-ENTER', this.advanceEndingSequence, this)
+    })
     this.time.addEvent({
       delay: 480,
       loop: true,
       callback: () => {
+        if (this.endingSequenceRunning || this.endingHomeMode) {
+          this.cursor.setVisible(false)
+          return
+        }
         this.cursorVisible = !this.cursorVisible
         this.cursor.setVisible(this.cursorVisible)
       },
@@ -97,6 +111,7 @@ export default class StartScene extends Phaser.Scene {
       width: laptopWidth * 0.632,
       height: laptopHeight * 0.557,
     }
+    this.screenBounds = screen
     const unit = screen.width / 568
     const font = (size, minimum = 9) => `${Math.max(minimum, size * unit)}px`
 
@@ -120,10 +135,12 @@ export default class StartScene extends Phaser.Scene {
     this.plusIcon.setPosition(pillX + pillHeight * 0.43, pillY + pillHeight / 2).setDisplaySize(iconSize, iconSize)
     this.micIcon.setPosition(pillX + pillWidth - pillHeight * 0.48, pillY + pillHeight / 2).setDisplaySize(iconSize, iconSize)
 
+    this.cursor.setVisible(this.endingHomeMode ? false : this.cursorVisible)
+
     // this.component.setPosition(screen.x + screen.width / 2, screen.y + screen.height * 0.515)
     //   .setFontSize(font(14, 10))
     const buttonPositions = [
-      { x: 0.5, y: 0.50 },
+      { x: 0.5, y: 0.52 }, { x: 0.8, y: 0.52 },
       { x: 0.32, y: 0.64 }, { x: 0.68, y: 0.64 },
       { x: 0.32, y: 0.76 }, { x: 0.68, y: 0.76 },
       { x: 0.32, y: 0.88 }, { x: 0.68, y: 0.88 },
@@ -131,8 +148,9 @@ export default class StartScene extends Phaser.Scene {
     this.menuButtons.forEach((button, index) => {
       const centerX = screen.x + screen.width * buttonPositions[index].x
       const centerY = screen.y + screen.height * buttonPositions[index].y
-      button.text.setPosition(centerX, centerY).setFontSize(font(index === 0 ? 22 : 17, index === 0 ? 15 : 12))
-      const boxWidth = Math.max(button.text.width + 30 * unit, index === 0 ? 92 * unit : 72 * unit)
+      const isHomeAction = index === 0 || index === 1
+      button.text.setPosition(centerX, centerY).setFontSize(font(index === 0 ? 22 : index === 1 ? 14 : 17, index === 0 ? 15 : 11))
+      const boxWidth = Math.max(button.text.width + 30 * unit, index === 0 ? 92 * unit : isHomeAction ? 88 * unit : 72 * unit)
       const boxHeight = Math.max(button.text.height + 10 * unit, 25 * unit)
       button.hover.clear().fillStyle(0x9800e3, 1)
         .fillRoundedRect(centerX - boxWidth / 2, centerY - boxHeight / 2, boxWidth, boxHeight, boxHeight / 2)
@@ -148,6 +166,7 @@ export default class StartScene extends Phaser.Scene {
     let character = 0
 
     const typeNext = () => {
+      if (this.endingSequenceRunning || this.endingHomeMode) return
       if (character < prompt.text.length) {
         this.promptText += prompt.text[character++]
         this.prompt.setText(this.promptText)
@@ -159,6 +178,7 @@ export default class StartScene extends Phaser.Scene {
     }
 
     const eraseNext = () => {
+      if (this.endingSequenceRunning || this.endingHomeMode) return
       if (this.promptText.length) {
         this.promptText = this.promptText.slice(0, -1)
         this.prompt.setText(this.promptText)
@@ -172,5 +192,116 @@ export default class StartScene extends Phaser.Scene {
     }
 
     typeNext()
+  }
+
+  startEndingSequence() {
+    if (this.endingSequenceRunning) return
+    this.endingSequenceRunning = true
+    this.endingStage = 'chat'
+    this.endingCanAdvance = false
+    this.menuButtons.forEach(({ hitArea, hover }) => {
+      hitArea.disableInteractive()
+      hover.setVisible(false)
+    })
+    const { width, height } = this.scale
+    const overlay = this.add.container(width / 2, height / 2).setDepth(1000).setAlpha(0)
+    const image = this.add.image(0, 0, 'ending-sleeping').setDisplaySize(width, height)
+    overlay.add(image)
+    this.endingOverlay = { overlay, image, width, height }
+    this.tweens.add({
+      targets: overlay,
+      alpha: 1,
+      duration: 550,
+      ease: 'Sine.easeOut',
+    })
+    this.time.delayedCall(1800, () => {
+      if (this.endingStage === 'chat' && this.endingOverlay) this.scene.launch('Chat', { endingMode: true })
+    })
+  }
+
+  advanceEndingSequence(event) {
+    if (event?.repeat) return
+    if (!this.endingSequenceRunning || !this.endingCanAdvance) return
+    if (this.endingStage === 'awake') this.showEndingHomeCloseup()
+  }
+
+  showAwakeEnding() {
+    if (!this.endingOverlay) return
+    this.endingStage = 'awake'
+    this.endingCanAdvance = false
+    const { overlay, image, width, height } = this.endingOverlay
+    image.setTexture('ending-awake').setDisplaySize(width, height).setAlpha(1)
+    overlay.setAlpha(1)
+    const dialogue = this.add.text(0, 0, 'That was a dream? I thought I got rid of AI from the world.', {
+      fontFamily: 'Bricolage Grotesque, sans-serif',
+      fontSize: `${Math.max(18, Math.min(30, width * 0.025))}px`,
+      color: '#ffffff',
+      align: 'center',
+      wordWrap: { width: width * 0.7 },
+    }).setOrigin(0.5).setShadow(0, 2, '#000000', 6)
+    overlay.add(dialogue)
+    this.endingContinue = createDialogueContinue(this, width - 135, height - 60, () => this.advanceEndingSequence()).setDepth(1001)
+    this.time.delayedCall(250, () => {
+      if (this.endingStage === 'awake') this.endingCanAdvance = true
+    })
+  }
+
+  showEndingHomeCloseup() {
+    const { overlay, width, height } = this.endingOverlay
+    this.endingStage = 'home-closeup'
+    this.endingCanAdvance = false
+    this.endingContinue?.destroy()
+    this.endingContinue = null
+    overlay.removeAll(true)
+    const blackScreen = this.add.rectangle(0, 0, width, height, 0x1e1e1e)
+    const title = this.add.text(0, -height * 0.15, 'ARTIFEARCIAL', {
+      fontFamily: 'Bricolage Grotesque, sans-serif',
+      fontSize: `${Math.max(28, Math.min(64, width * 0.044))}px`,
+      color: '#f8f5f3',
+    }).setOrigin(0.5)
+    const barWidth = width * 0.59, barHeight = Math.max(38 * width / 568, 28)
+    const composer = this.add.graphics()
+      .fillStyle(0x454243, 0.98)
+      .fillRoundedRect(-barWidth / 2, -height * 0.02, barWidth, barHeight, barHeight / 2)
+    const greeting = this.add.text(-barWidth * 0.40, -height * 0.02 + barHeight / 2, 'How may I help you?', {
+      fontFamily: 'Bricolage Grotesque, sans-serif',
+      fontSize: `${Math.max(15, Math.min(26, width * 0.021))}px`,
+      color: '#f8f5f3',
+    }).setOrigin(0, 0.5)
+    overlay.add([blackScreen, title, composer, greeting])
+    this.time.delayedCall(700, () => this.zoomOutEnding())
+  }
+
+  zoomOutEnding() {
+    if (!this.endingOverlay) return
+    this.endingHomeMode = true
+    this.promptText = 'How may I help you?'
+    this.promptIndex = 0
+    this.prompt.setText(this.promptText).setColor('#f8f5f3')
+    this.cursor.setVisible(false)
+    this.layout()
+
+    const { overlay, width, height } = this.endingOverlay
+    const screen = this.screenBounds
+    const endScaleX = screen.width / width
+    const endScaleY = screen.height / height
+    this.tweens.add({
+      targets: overlay,
+      x: screen.x + screen.width / 2,
+      y: screen.y + screen.height / 2,
+      scaleX: endScaleX,
+      scaleY: endScaleY,
+      duration: 1700,
+      ease: 'Cubic.easeInOut',
+      onComplete: () => {
+        overlay.destroy(true)
+        this.endingOverlay = null
+        this.endingSequenceRunning = false
+        this.endingCanAdvance = false
+        this.menuButtons.forEach(({ hitArea }) => hitArea.setInteractive({ useHandCursor: true }))
+        this.layout()
+      },
+    })
+    this.tweens.add({ targets: overlay, alpha: 0, delay: 1100, duration: 600, ease: 'Sine.easeIn' })
   }
 }

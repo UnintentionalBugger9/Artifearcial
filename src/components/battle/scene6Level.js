@@ -10,8 +10,10 @@ const SHEETS = [
   ['s6-mc-idle', 'mc/mc idle.png', 256, 5], ['s6-mc-run', 'mc/mc run.png', 256, 3],
   ['s6-mc-jump', 'mc/mc jump.png', 256, 5], ['s6-mc-attack', 'mc/mc attack.png', 256, 5],
   ['s6-ai-idle', 'villain/villain idle.png', 256, 5], ['s6-ai-sword', 'villain/villain attack 1.png', 512, 5],
+  ['s6-ai-throw', 'villain/villain attack 2.png', 256, 5],
   ['s6-ai-parry', 'villain/villain parry.png', 256, 5],
 ]
+const AI_MOVE_GAP = 1000
 
 export default class Scene6Level extends Phaser.Scene {
   constructor() { super('Scene6Level') }
@@ -117,10 +119,17 @@ export default class Scene6Level extends Phaser.Scene {
     })
     const tilePlatforms = this.platforms
     const markedPlatforms = getMarkedGroundAreas(data, W, H).sort((a, b) => a.left - b.left)
-    this.platforms = markedPlatforms.map(mark => ({
-      ...mark,
-      image: tilePlatforms.find(tile => tile.active && tile.right > mark.left && tile.left < mark.right && Math.abs(tile.y - mark.y) < 36)?.image || null,
-    }))
+    const unassignedTiles = [...tilePlatforms]
+    this.platforms = markedPlatforms.map(mark => {
+      const markCenter = (mark.left + mark.right) / 2
+      const candidates = unassignedTiles
+        .map((tile, index) => ({ tile, index }))
+        .filter(({ tile }) => tile.right > mark.left && tile.left < mark.right && Math.abs(tile.y - mark.y) < 36)
+        .sort((a, b) => Math.abs((a.tile.left + a.tile.right) / 2 - markCenter) - Math.abs((b.tile.left + b.tile.right) / 2 - markCenter))
+      const match = candidates[0]
+      if (match) unassignedTiles.splice(match.index, 1)
+      return { ...mark, image: match?.tile.image || null }
+    })
     if (!this.platforms.length) {
       this.phase = 'setup-error'
       this.add.text(W / 2, H / 2, 'Mark the playable ground in the Scene 6 editor, then click DONE.', {
@@ -167,7 +176,7 @@ export default class Scene6Level extends Phaser.Scene {
     this.phase = 'canvas'; this.stroke = []; this.time.timeScale = 0; this.tweens.timeScale = 0
     this.game.canvas.style.filter = 'grayscale(1)'
     this.canvasInk.setDepth(43)
-    this.pauseShade = this.add.rectangle(0, 0, W, H, 0x000000, 0.52).setDepth(41)
+    this.pauseShade = this.add.rectangle(0, 0, W, H, 0x000000, 0.52).setOrigin(0).setDepth(41)
     this.canvasTip = this.label(W / 2, 22, 'PAUSED · DRAW OVER A GROUND TILE · RELEASE C', 17).setOrigin(0.5).setDepth(42)
   }
   finishCanvas() {
@@ -198,7 +207,16 @@ export default class Scene6Level extends Phaser.Scene {
     this.floatText(centerX, platform.y - 42, `${owner} DREW A HOLE`, '#f0d2a5')
     this.time.delayedCall(500, () => {
       if (this.phase !== 'battle' || !platform.active) return
-      platform.active = false; platform.image?.destroy()
+      platform.active = false
+      if (platform.image) {
+        this.tweens.add({
+          targets: platform.image,
+          y: platform.image.y + platform.image.displayHeight,
+          duration: 450,
+          ease: 'Quad.easeIn',
+          onComplete: () => platform.image?.destroy(),
+        })
+      }
       for (const actor of [this.player, this.ai]) if (actor.platform === platform && Math.abs(actor.x - (platform.left + platform.right) / 2) < (platform.right - platform.left) * 0.55) {
         actor.grounded = false; actor.platform = null
       }
@@ -240,7 +258,7 @@ export default class Scene6Level extends Phaser.Scene {
     })
   }
   aiMudball() {
-    this.animate(this.ai, 's6-mc-attack', 350)
+    this.animate(this.ai, 's6-ai-throw', 350)
     const dx = this.player.x - this.ai.x, dy = this.player.y - 85 - (this.ai.y - 80), length = Math.max(1, Math.hypot(dx, dy))
     const ball = playElementEffect(this, 'earth', 'attack', this.ai.x + this.ai.face * 30, this.ai.y - 85, {
       width: 110, height: 77, depth: 18, flipX: this.ai.face < 0, lifespan: 1800,
@@ -298,11 +316,6 @@ export default class Scene6Level extends Phaser.Scene {
     const ai = this.ai, player = this.player
     ai.face = player.x < ai.x ? -1 : 1
     this.animate(ai, 's6-ai-sword', 680)
-    const sword = this.add.graphics().setDepth(17)
-    const sx = ai.x + ai.face * 48, sy = ai.y - 82
-    sword.lineStyle(13, 0x554c3f, 1).lineBetween(sx, sy, sx + ai.face * 75, sy - 6)
-    sword.lineStyle(6, 0xb4a58a, 1).lineBetween(sx + ai.face * 15, sy - 3, sx + ai.face * 70, sy - 9)
-    this.tweens.add({ targets: sword, alpha: 0, duration: 420, onComplete: () => sword.destroy() })
     this.time.delayedCall(330, () => {
       if (this.phase === 'battle' && Math.abs(player.x - ai.x) < 180 && Math.abs(player.y - ai.y) < 155 && this.time.now > this.parryUntil) {
         this.damageActor(player, 12, 'STONE SWORD · -12 HP')
@@ -333,16 +346,16 @@ export default class Scene6Level extends Phaser.Scene {
     if (now >= this.aiActionAt) {
       if (this.aiActionState === 'teleport-wait') {
         this.teleportAIToGround()
-        this.aiActionState = 'windup'; this.aiActionAt = now + 1000
+        this.aiActionState = 'windup'; this.aiActionAt = now + 1000 + AI_MOVE_GAP
       } else if (this.aiActionState === 'windup') {
         this.swingAISword()
-        this.aiActionState = 'swing'; this.aiActionAt = now + 680
+        this.aiActionState = 'swing'; this.aiActionAt = now + 680 + AI_MOVE_GAP
       } else if (this.aiActionState === 'swing') {
         this.aiMudball()
-        this.aiActionState = 'rest'; this.aiActionAt = now + 1000
+        this.aiActionState = 'rest'; this.aiActionAt = now + 1000 + AI_MOVE_GAP
       } else if (this.aiActionState === 'rest') {
         this.teleportAIToGround()
-        this.aiActionState = 'windup'; this.aiActionAt = now + 1000
+        this.aiActionState = 'windup'; this.aiActionAt = now + 1000 + AI_MOVE_GAP
       }
     }
     this.integrate(p, dt); this.integrate(ai, dt)
