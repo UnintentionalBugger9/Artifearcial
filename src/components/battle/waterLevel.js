@@ -117,7 +117,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.aiNextAttackAt = this.time.now + 1000; this.waterReady = 0; this.projectileReady = 0
     this.playerChannel = null; this.aiChannel = null; this.aiBusy = false; this.aiAttackToken = 0
     this.playerSlowUntil = 0; this.aiSlowUntil = 0; this.aiBubbleShots = []; this.aiHitReady = 0
-    this.waterLayers = []; this.waterTiles = []; this.tub = null; this.leaf = null; this.lbox = null; this.boxDropped = false; this.boxLanded = false
+    this.waterLayers = []; this.waterTiles = []; this.tub = null; this.leaf = null; this.leaves = []; this.lbox = null; this.lboxes = []; this.boxDropped = false; this.boxLanded = false
     this.platforms = getMarkedGroundAreas(this.levelData, W, H, true).sort((a, b) => a.left - b.left)
     const data = this.levelData
     addSceneMarginBackdrop(this, data, W, H)
@@ -128,9 +128,10 @@ export default class WaterLevel extends Phaser.Scene {
       const image = this.add.image(transform.x, transform.y, item.texture)
         .setScale(transform.scaleX, transform.scaleY).setDepth(index === 0 ? 0 : 3)
       if (item.crop) image.setCrop(item.crop.x, item.crop.y, item.crop.width, item.crop.height)
+      image.placedCrop = item.crop
       if (/^tub(?:\.|$)/.test(name)) this.tub = image
-      if (/^leaf(?:\.|$)/.test(name)) this.leaf = image
-      if (/^lbox(?:\.|$)/.test(name)) this.lbox = image
+      if (/^leaf(?:[\s_.-]|$)/.test(name)) { this.leaves.push(image); if (!this.leaf || image.x < this.leaf.x) this.leaf = image }
+      if (/^lbox(?:[\s_.-]|$)/.test(name)) { this.lboxes.push(image); if (!this.lbox || image.x < this.lbox.x) this.lbox = image }
       if (/tile08|tile19|tile45/.test(name)) this.addWaterTile(image)
     })
     this.finishWaterLayers()
@@ -256,8 +257,11 @@ export default class WaterLevel extends Phaser.Scene {
       const actor = who === 'player' ? this.player : this.ai
       const opponent = who === 'player' ? this.ai : this.player
       const channel = this[`${who}Channel`]
-      if (!actor || !channel || !this.nearTub(actor)) continue
-      if (!this.canAbsorb(actor, opponent)) continue
+      if (!actor || !channel) continue
+      if (!this.nearTub(actor) || !this.canAbsorb(actor, opponent)) {
+        this[`${who}Channel`] = null
+        continue
+      }
       channel.progress += elapsed
       if (actor.sprite.anims.currentAnim?.key !== (who === 'player' ? 'mc-absorb' : 'ai-absorb')) this.animate(actor, who === 'player' ? 'mc-absorb' : 'ai-absorb')
       if (channel.progress >= this.absorbDuration(who)) {
@@ -366,7 +370,8 @@ export default class WaterLevel extends Phaser.Scene {
       this.ai.x = Phaser.Math.Clamp(this.ai.homeX, platform.left + 10, platform.right - 10)
       this.ai.y = platform.y + this.ai.groundOffset; this.ai.vx = 0; this.ai.vy = 0; this.ai.platform = platform
       this.ai.hunting = false
-      this.ai.sprite.setPosition(this.ai.x, this.ai.y).setAlpha(1)
+      this.ai.face = this.tub && this.tub.x < this.ai.x ? -1 : 1
+      this.ai.sprite.setPosition(this.ai.x, this.ai.y).setFlipX(this.ai.face < 0).setAlpha(1)
       this.animate(this.ai, 'ai-idle')
       this.aiBusy = false
     })
@@ -391,29 +396,52 @@ export default class WaterLevel extends Phaser.Scene {
       this.shurikenShots.push({ sprite: shot, vx: this.player.face * 570, expires: this.time.now + 1600 })
     }
   }
+  placedBounds(image) {
+    const crop = image.placedCrop
+    if (crop && Number.isFinite(crop.x) && Number.isFinite(crop.y) && Number.isFinite(crop.width) && Number.isFinite(crop.height) && image.scaleX && image.scaleY) {
+      const left = image.x - image.displayWidth / 2 + crop.x * image.scaleX
+      const top = image.y - image.displayHeight / 2 + crop.y * image.scaleY
+      return { left, top, right: left + crop.width * image.scaleX, bottom: top + crop.height * image.scaleY }
+    }
+    const halfW = (image.displayWidth || 40) / 2, halfH = (image.displayHeight || 40) / 2
+    return { left: image.x - halfW, top: image.y - halfH, right: image.x + halfW, bottom: image.y + halfH }
+  }
   tryWindLeaf(stroke) {
     if (!this.leaf || !this.lbox || this.boxDropped || this.fromScene4 || this.phase !== 'battle') return false
-    const dx = this.leaf.x - this.player.x
+    const leaves = (this.leaves?.length ? this.leaves : [this.leaf]).slice().sort((a, b) => a.x - b.x)
+    let hit = null
     if (stroke) {
-      const w = Math.max(30, this.leaf.displayWidth / 2), h = Math.max(30, this.leaf.displayHeight / 2)
-      if (!strokeTouchesBox(stroke, this.leaf.x - w, this.leaf.y - h, this.leaf.x + w, this.leaf.y + h)) return false
-    } else if (dx * this.player.face < -25 || dx * this.player.face > 480 || Math.abs(this.leaf.y - (this.player.y - 75)) > 170) return false
+      hit = leaves.find(leaf => {
+        const b = this.placedBounds(leaf)
+        return strokeTouchesBox(stroke, b.left - 60, b.top - 60, b.right + 60, b.bottom + 60)
+      })
+    } else {
+      hit = leaves.find(leaf => {
+        const dx = leaf.x - this.player.x
+        return dx * this.player.face >= -40 && dx * this.player.face <= 520 && Math.abs(leaf.y - (this.player.y - 75)) <= 450
+      })
+    }
+    if (!hit) return false
+    this.leaf = hit
+    if (this.lboxes?.length > 1) {
+      this.lbox = this.lboxes.reduce((best, box) =>
+        Math.hypot(box.x - hit.x, box.y - hit.y) < Math.hypot(best.x - hit.x, best.y - hit.y) ? box : best)
+    }
     this.boxDropped = true
     this.attackReady = this.time.now + 500
     this.animate(this.player, 'mc-attack', 350)
-    const gust = this.add.circle(this.player.x + this.player.face * 30, this.player.y - 75, 18, 0x94e5ff, 0.8)
-      .setStrokeStyle(3, 0xe7fbff).setDepth(18)
-    this.tweens.add({ targets: gust, x: this.leaf.x, y: this.leaf.y, duration: 400, onComplete: () => {
-      gust.destroy()
-      if (this.phase !== 'battle') return
-      this.leaf.setAlpha(0.4)
-      const floor = this.platforms.filter(platform => this.lbox.x >= platform.left && this.lbox.x <= platform.right && platform.y >= this.lbox.y)
-        .sort((a, b) => a.y - b.y)[0] || this.platforms.reduce((best, platform) => Math.abs(platform.y - this.lbox.y) < Math.abs(best.y - this.lbox.y) ? platform : best, this.platforms[0])
-      this.lbox.setDepth(14)
-      this.tweens.add({ targets: this.lbox, y: floor.y - this.lbox.displayHeight / 2, duration: 700, ease: 'Quad.easeIn',
-        onComplete: () => { this.boxLanded = true; this.useBoxPortal(true) },
-      })
-    } })
+    playElementEffect(this, 'wind', 'draw', this.leaf.x, this.leaf.y, { lifespan: 700 })
+    this.leaf.setAlpha(0.4)
+    const box = this.placedBounds(this.lbox)
+    const center = (box.left + box.right) / 2
+    const below = this.platforms.filter(floor => floor.active !== false && floor.y > box.bottom + 2 && center >= floor.left - 24 && center <= floor.right + 24)
+      .sort((a, b) => a.y - b.y)[0]
+      || this.platforms.filter(floor => floor.active !== false && floor.y > box.bottom + 2).sort((a, b) => a.y - b.y)[0]
+    const floorY = below?.y ?? Math.max(box.bottom + 60, H - 45)
+    this.lbox.setDepth(14)
+    this.tweens.add({ targets: this.lbox, y: this.lbox.y + floorY - box.bottom, duration: 700, ease: 'Quad.easeIn',
+      onComplete: () => { this.boxLanded = true; this.useBoxPortal(true) },
+    })
     return true
   }
   useBoxPortal(fromCanvas = false) {
@@ -446,7 +474,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.applySlow(this.ai, duration)
     this.hitTeleport?.remove(false)
     this.hitTeleport = this.time.delayedCall(duration, () => {
-      if (this.phase !== 'battle') return
+      if (this.phase !== 'battle' || Number.isFinite(this.ai.windFallFrom)) return
       const platform = this.player.platform || this.ai.homePlatform
       this.ai.x = Phaser.Math.Clamp(this.player.x - (this.player.face || 1) * 112, platform.left + 10, platform.right - 10)
       this.ai.y = platform.y + this.ai.groundOffset; this.ai.vx = 0; this.ai.vy = 0; this.ai.platform = platform
@@ -497,9 +525,9 @@ export default class WaterLevel extends Phaser.Scene {
     const now = this.time.now, dt = Math.min(delta / 1000, 0.033), p = this.player, ai = this.ai
     const just = key => Phaser.Input.Keyboard.JustDown(key)
     const move = Number(this.keys.D.isDown || this.keys.RIGHT.isDown) - Number(this.keys.A.isDown || this.keys.LEFT.isDown)
-    if (move) p.face = move
+    if (move) { p.face = move; this.playerChannel = null }
     p.vx = this.isSlowed(p) ? move * 90 : move * 245
-    if (just(this.keys.SPACE) && p.grounded) { p.vy = -570; this.animate(p, 'mc-jump', 350) }
+    if (just(this.keys.SPACE) && p.grounded) { this.playerChannel = null; p.vy = -570; this.animate(p, 'mc-jump', 350) }
     if (just(this.keys.SHIFT) && now >= this.dashReady) {
       this.dashReady = now + 900
       p.vx = p.face * (this.isSlowed(p) ? 360 : 760)
@@ -522,7 +550,7 @@ export default class WaterLevel extends Phaser.Scene {
       this.aiNextAttackAt = now + 1000
     }
 
-    if (!this.aiBusy && !this.isSlowed(ai) && !this.isSlowed(p) && now >= this.aiNextAttackAt) {
+    if (!this.aiBusy && !this.isSlowed(ai) && !this.isSlowed(p) && ai.grounded && !Number.isFinite(ai.windFallFrom) && now >= this.aiNextAttackAt) {
       this.startAiBubbleAttack()
     }
 
@@ -538,9 +566,8 @@ export default class WaterLevel extends Phaser.Scene {
           if (now >= ai.locked) this.animate(ai, 'ai-absorb')
         } else if (now >= ai.locked && ai.sprite.anims.currentAnim?.key !== 'ai-idle') this.animate(ai, 'ai-idle')
       } else {
-        ai.vx = Math.sign(this.tub.x - ai.x) * 75
-        ai.face = Math.sign(this.tub.x - ai.x) || ai.face
-        if (now >= ai.locked) this.animate(ai, 'ai-idle')
+        ai.vx = 0
+        if (ai.grounded) { this.aiBusy = true; this.returnAiToHome(++this.aiAttackToken) }
       }
     } else ai.vx = 0
 
@@ -595,7 +622,15 @@ export default class WaterLevel extends Phaser.Scene {
     this.updateHud()
   }  integrate(actor, dt) {
     const previousY = actor.y
-    actor.vy += 1200 * dt; actor.x = Phaser.Math.Clamp(actor.x + actor.vx * dt, 20, W - 20); actor.y += actor.vy * dt
+    if (actor === this.ai && Number.isFinite(actor.windFallFrom)) {
+      actor.windPeakY = Math.min(actor.windPeakY ?? actor.windFallFrom, actor.y)
+    }
+    if (actor === this.ai) {
+      // Villain teleports — no horizontal velocity movement
+      actor.vy += 1200 * dt; actor.y += actor.vy * dt
+    } else {
+      actor.vy += 1200 * dt; actor.x = Phaser.Math.Clamp(actor.x + actor.vx * dt, 20, W - 20); actor.y += actor.vy * dt
+    }
     const markedLanding = this.platforms?.filter(platform => {
       const groundY = platform.y + (actor.groundOffset || 0)
       return platform.active && actor.vy >= 0 && previousY <= groundY + 2 && actor.y >= groundY &&
@@ -607,7 +642,13 @@ export default class WaterLevel extends Phaser.Scene {
       actor.grounded = false
       if (actor.y > previousY + 1) actor.platform = null
     }
-    if (this.platforms?.length && actor.y > H + 100) {
+    const fellOut = actor.y > H + 100
+    const fallOrigin = Number.isFinite(actor.windFallFrom) ? Math.min(actor.windFallFrom, actor.windPeakY ?? actor.windFallFrom) : Infinity
+    const windFall = actor === this.ai && Number.isFinite(actor.windFallFrom) && (fellOut || (actor.grounded && actor.y > fallOrigin + 40))
+    if (actor === this.ai && actor.grounded && Number.isFinite(actor.windFallFrom) && actor.vy === 0) {
+      actor.windFallFrom = null; actor.windPeakY = null
+    }
+    if (this.platforms?.length && fellOut) {
       const safe = actor === this.player ? this.platforms[0] : (actor.homePlatform || this.platforms.at(-1))
       actor.x = actor === this.player
         ? Phaser.Math.Clamp(safe.left + 36, safe.left + 18, safe.right - 18)
@@ -616,6 +657,10 @@ export default class WaterLevel extends Phaser.Scene {
       actor.platform = safe
     }
     actor.sprite.setPosition(actor.x, actor.y).setFlipX(actor.face < 0)
+    if (windFall && this.phase === 'battle') {
+      actor.windFallFrom = null; actor.windPeakY = null
+      this.damageAI(1, 2000, 'wind')
+    }
   }
   exitLevel() {
     this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1

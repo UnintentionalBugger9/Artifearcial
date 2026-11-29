@@ -91,7 +91,7 @@ export default class WindLevel extends Phaser.Scene {
     return this.add.text(x, y, text, { fontFamily: FONT, fontSize: `${size}px`, color, wordWrap: { width: 760 }, lineSpacing: 5 })
   }
   button(x, y, text, callback) {
-    return this.add.text(x, y, text, { fontFamily: FONT, fontSize: '16px', color: '#ffffff', backgroundColor: '#222222', padding: 10 })
+    return this.add.text(x, y, text, { fontFamily: FONT, fontSize: '16px', color: '#ffffff', backgroundColor: '#222222cc', padding: 10 })
       .setInteractive({ useHandCursor: true }).on('pointerdown', (_p, _x, _y, event) => { event.stopPropagation(); callback() })
   }
   clearView() { this.view.removeAll(true) }
@@ -133,30 +133,27 @@ export default class WindLevel extends Phaser.Scene {
     this.strokes = []
     this.remaining = 20
     this.addEditorBackdrop()
-    const shade = this.add.rectangle(0, 0, W, H, 0x0d1118, 0.84).setOrigin(0).setDepth(1)
-    const panels = this.add.graphics().setDepth(2)
-    panels.fillStyle(0x202630, 0.98).lineStyle(2, 0x536071, 0.9)
-      .fillRoundedRect(34, 165, 510, 370, 20).strokeRoundedRect(34, 165, 510, 370, 20)
-      .fillRoundedRect(556, 165, 510, 370, 20).strokeRoundedRect(556, 165, 510, 370, 20)
-    const heading = this.label(42, 24, 'CREATIVE BATTLE', 17, '#aebbd0').setDepth(3)
-    const title = this.label(42, 50, 'Draw the wind ball', 31, '#ffffff').setDepth(3)
-    const prompt = this.label(42, 94, 'Sketch it in your own style. Your drawing becomes your weapon.', 17, '#d3d9e3').setDepth(3)
-    const drawTitle = this.label(58, 178, 'YOUR CANVAS', 15, '#b6c4d8').setDepth(4)
-    const refTitle = this.label(580, 178, 'REFERENCE', 15, '#b6c4d8').setDepth(4)
+    const shade = this.add.rectangle(0, 0, W, H, 0x08090d, 0.24).setOrigin(0).setDepth(1)
+    const heading = this.label(68, 24, 'CREATIVE BATTLE', 17, '#e2e8f2').setShadow(0, 2, '#000000', 5).setDepth(3)
+    const title = this.label(68, 50, 'Draw the wind ball', 31, '#ffffff').setShadow(0, 2, '#000000', 5).setDepth(3)
+    const prompt = this.label(68, 94, 'Sketch it in your own style. Your drawing becomes your weapon.', 17, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(3)
+    const drawTitle = this.label(68, 184, 'YOUR CANVAS', 15, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(4)
+    const refTitle = this.label(590, 184, 'REFERENCE', 15, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(4)
     this.drawBounds = new Phaser.Geom.Rectangle(68, 216, 442, 285)
     const paper = this.add.rectangle(this.drawBounds.centerX, this.drawBounds.centerY, this.drawBounds.width, this.drawBounds.height, 0xf4f0e6)
       .setStrokeStyle(2, 0xd8d0c0).setDepth(3)
-    const refFrame = this.add.rectangle(811, 359, 442, 285, 0x151a21).setStrokeStyle(1, 0x414c5b).setDepth(3)
+    const refPaper = this.add.rectangle(811, 359, 442, 285, 0xffffff).setStrokeStyle(2, 0xd8d0c0).setDepth(3)
     const ref = this.add.image(811, 359, 'wind-reference').setDepth(4)
-    ref.setScale(Math.min(410 / ref.width, 255 / ref.height))
+    ref.setScale(Math.min(436 / ref.width, 279 / ref.height))
     this.ink = this.add.graphics().setDepth(4)
-    this.timerLabel = this.add.text(1055, 42, '20s', {
-      fontFamily: FONT, fontSize: '22px', color: '#ffffff', backgroundColor: '#3b4554', padding: 12,
+    this.timerLabel = this.add.text(1032, 42, '20s', {
+      fontFamily: FONT, fontSize: '22px', color: '#ffffff', backgroundColor: '#222222cc', padding: 12,
     }).setOrigin(1, 0).setDepth(4)
-    const submit = this.button(420, 557, 'SUBMIT DRAWING', () => this.submitDrawing()).setDepth(4)
-    const clear = this.button(42, 557, 'CLEAR CANVAS', () => { this.strokes = []; this.stroke = null; this.ink.clear() }).setDepth(4)
-    const controls = this.label(580, 515, 'Hold and drag to draw  ·  Clear to start over', 14, '#b6c4d8').setDepth(4)
-    this.view.add([shade, panels, heading, title, prompt, drawTitle, refTitle, paper, refFrame, ref, this.ink, this.timerLabel, submit, clear, controls])
+    const clear = this.button(68, 522, 'CLEAR CANVAS', () => { this.strokes = []; this.stroke = null; this.ink.clear() }).setDepth(4)
+    const submit = this.button(350, 522, 'SUBMIT DRAWING', () => this.submitDrawing()).setDepth(4)
+    submit.setX(this.drawBounds.right - submit.width)
+    const controls = this.label(590, 514, 'Hold and drag to draw  ·  Clear to start over', 14, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(4)
+    this.view.add([shade, heading, title, prompt, drawTitle, refTitle, paper, refPaper, ref, this.ink, this.timerLabel, clear, submit, controls])
   }
   point(pointer) { return this.cameras.main.getWorldPoint(pointer.x, pointer.y) }
   pointerDown(pointer) {
@@ -228,6 +225,16 @@ export default class WindLevel extends Phaser.Scene {
     this.floatText(this.ai.x, this.ai.y - 100, 'WIND PUSH', '#c7efff')
   }
 
+  drawingTimedOut() {
+    if (this.phase !== 'drawing') return
+    this.phase = 'timed-out'
+    this.stroke = null
+    this.clearView()
+    showBlurredMessage(this, "Time's up! You ran out of time to finish your drawing.", {
+      onRetry: () => { this.strokes = []; this.startDrawing() },
+      onQuit: () => { this.scene.stop('BattleScene1'); this.scene.start('StartScene') },
+    })
+  }
   submitDrawing() {
     if (this.phase !== 'drawing') return
     this.stroke = null
@@ -242,26 +249,24 @@ export default class WindLevel extends Phaser.Scene {
     texture.refresh()
     this.clearView(); this.phase = 'replica'
     this.addEditorBackdrop()
-    const bg = this.add.rectangle(0, 0, W, H, 0x0d1118, 0.84).setOrigin(0).setDepth(1)
-    const panels = this.add.graphics().setDepth(2)
-    panels.fillStyle(0x202630, 0.98).lineStyle(2, 0x536071, 0.9)
-      .fillRoundedRect(34, 165, 510, 370, 20).strokeRoundedRect(34, 165, 510, 370, 20)
-      .fillRoundedRect(556, 165, 510, 370, 20).strokeRoundedRect(556, 165, 510, 370, 20)
+    const shade = this.add.rectangle(0, 0, W, H, 0x08090d, 0.24).setOrigin(0).setDepth(1)
+    const leftPaper = this.add.rectangle(this.drawBounds.centerX, this.drawBounds.centerY, this.drawBounds.width, this.drawBounds.height, 0xf4f0e6)
+      .setStrokeStyle(2, 0xd8d0c0).setDepth(3)
     const drawing = this.add.image(this.drawBounds.centerX, this.drawBounds.centerY, 'wind-drawing')
-      .setDisplaySize(this.drawBounds.width, this.drawBounds.height).setDepth(3)
-    const aiPaper = this.add.rectangle(811, 359, 442, 285, 0xf4f0e6).setDepth(3)
+      .setDisplaySize(this.drawBounds.width, this.drawBounds.height).setDepth(4)
+    const aiPaper = this.add.rectangle(811, 359, 442, 285, 0xf4f0e6).setStrokeStyle(2, 0xd8d0c0).setDepth(3)
     const replica = this.add.graphics().setDepth(4)
     const headings = [
-      this.label(42, 24, 'CREATIVE BATTLE', 17, '#aebbd0').setDepth(5),
-      this.label(42, 50, 'Your drawing / AI-PT’s version', 29, '#ffffff').setDepth(5),
-      this.label(58, 178, 'ANTONIO', 15, '#b6c4d8').setDepth(5),
-      this.label(580, 178, 'AI-PT  ·  GENERATED INTERPRETATION', 15, '#b6c4d8').setDepth(5),
+      this.label(68, 24, 'CREATIVE BATTLE', 17, '#e2e8f2').setShadow(0, 2, '#000000', 5).setDepth(5),
+      this.label(68, 50, 'Your drawing / AI-PT’s version', 29, '#ffffff').setShadow(0, 2, '#000000', 5).setDepth(5),
+      this.label(68, 184, 'ANTONIO', 15, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(5),
+      this.label(590, 184, 'AI-PT  ·  GENERATED INTERPRETATION', 15, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(5),
     ]
     const extraWords = [
-      this.label(602, 510, 'Wind protocol ready', 12, '#b6c4d8').setDepth(5),
-      this.label(850, 510, 'Production ready', 12, '#b6c4d8').setDepth(5),
+      this.label(590, 514, 'Wind protocol ready', 12, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(5),
+      this.label(850, 514, 'Production ready', 12, '#f1f4f8').setShadow(0, 2, '#000000', 5).setDepth(5),
     ]
-    this.view.add([bg, panels, drawing, aiPaper, replica, ...headings, ...extraWords])
+    this.view.add([shade, leftPaper, drawing, aiPaper, replica, ...headings, ...extraWords])
     this.strokes.filter(stroke => stroke.length === 1).forEach(([point]) => {
       replica.fillStyle(0x263746, 0.9).fillCircle(591 + point.x, 217 + point.y, 2)
     })
@@ -484,7 +489,7 @@ export default class WindLevel extends Phaser.Scene {
     if (this.phase === 'drawing') {
       this.remaining -= delta / 1000
       this.timerLabel.setText(`${Math.max(0, Math.ceil(this.remaining))}s`)
-      if (this.remaining <= 0) this.submitDrawing()
+      if (this.remaining <= 0) this.drawingTimedOut()
     }
     if (this.phase !== 'battle') return
     const dt = Math.min(delta / 1000, 0.033), now = this.time.now, p = this.player, ai = this.ai

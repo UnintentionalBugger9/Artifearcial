@@ -59,7 +59,7 @@ export default class StartScene extends Phaser.Scene {
       color: '#bb8be8',
     }).setOrigin(0.5)
 
-    this.menuButtons = ['Start', 'Options', 'End Scene', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6', ...(localStorage.getItem('artifearcia:completed') ? ['Replay'] : [])].map((label) => {
+    this.menuButtons = ['Start', 'Options', 'Quit'].map((label) => {
       const hover = this.add.graphics().setVisible(false)
       const text = this.add.text(0, 0, label, {
         fontFamily: 'Bricolage Grotesque, sans-serif',
@@ -70,8 +70,8 @@ export default class StartScene extends Phaser.Scene {
       hitArea.on('pointerover', () => hover.setVisible(true))
       hitArea.on('pointerout', () => hover.setVisible(false))
       hitArea.on('pointerdown', () => {
-        if (label === 'Start' || label === 'Replay') {
-          this.registry.set('replay-unlocked', label === 'Replay')
+        if (label === 'Start') {
+          this.registry.set('replay-unlocked', false)
           this.registry.set('active-ability', 'wind')
           this.registry.set('lightning-sacrifice', false)
           this.registry.set('story-flow', false)
@@ -79,15 +79,9 @@ export default class StartScene extends Phaser.Scene {
           this.scene.sleep()
         } else if (label === 'Options') {
           openOptions(this)
-        } else if (label === 'End Scene') {
-          this.registry.set('story-flow', false)
-          this.startEndingSequence()
-        } else if (label.startsWith('Scene ')) {
-          this.registry.set('story-flow', false)
-          if (Number(label.slice(-1)) <= 4) this.registry.set('lightning-sacrifice', false)
-          this.scene.start(`BattleScene${label.slice(-1)}`)
-        } else {
-          window.dispatchEvent(new CustomEvent(`game:${label.toLowerCase()}`))
+        } else if (label === 'Quit') {
+          window.dispatchEvent(new CustomEvent('game:quit'))
+          window.close()
         }
       })
       return { label, hover, text, hitArea }
@@ -161,17 +155,18 @@ export default class StartScene extends Phaser.Scene {
 
     // this.component.setPosition(screen.x + screen.width / 2, screen.y + screen.height * 0.515)
     //   .setFontSize(font(14, 10))
-    const positions = { Start: [0.5, 0.50], Options: [0.5, 0.60], 'End Scene': [0.82, 0.50], Replay: [0.18, 0.50], 'Scene 1': [0.32, 0.70], 'Scene 2': [0.68, 0.70], 'Scene 3': [0.32, 0.80], 'Scene 4': [0.68, 0.80], 'Scene 5': [0.32, 0.90], 'Scene 6': [0.68, 0.90] }
+    const centerX = screen.x + screen.width * 0.5
     this.menuButtons.forEach((button, index) => {
-      const centerX = screen.x + screen.width * positions[button.label][0]
-      const centerY = screen.y + screen.height * positions[button.label][1]
-      const isHomeAction = index === 0 || index === 1
-      button.text.setPosition(centerX, centerY).setFontSize(font(index === 0 ? 22 : index === 1 ? 14 : 17, index === 0 ? 15 : 11))
-      const boxWidth = Math.max(button.text.width + 30 * unit, index === 0 ? 92 * unit : isHomeAction ? 88 * unit : 72 * unit)
+      button.text.setFontSize(font(21, 14))
+      const boxWidth = Math.max(button.text.width + 30 * unit, 96 * unit)
       const boxHeight = Math.max(button.text.height + 10 * unit, 25 * unit)
+      const firstY = Math.max(screen.y + screen.height * 0.60, pillY + pillHeight + 18 * unit + boxHeight / 2)
+      const step = Math.min(screen.height * 0.13, (screen.y + screen.height * 0.90 - firstY) / Math.max(1, this.menuButtons.length - 1))
+      const centerY = firstY + index * step
+      button.text.setPosition(centerX, centerY)
       button.hover.clear().fillStyle(0x9800e3, 1)
         .fillRoundedRect(centerX - boxWidth / 2, centerY - boxHeight / 2, boxWidth, boxHeight, boxHeight / 2)
-      button.hitArea.setPosition(centerX, centerY).setSize(Math.max(boxWidth, screen.width * 0.25), boxHeight + 5 * unit)
+      button.hitArea.setPosition(centerX, centerY).setSize(Math.max(boxWidth, screen.width * 0.25), boxHeight + 4 * unit)
     })
     layoutOptions(this)
   }

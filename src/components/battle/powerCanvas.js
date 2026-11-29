@@ -45,6 +45,8 @@ export function installPowerCanvas(scene) {
     const touches = strokeTouchesBox(stroke, ai.x - 130, ai.y - 210, ai.x + 130, ai.y + 90)
     if (!touches) return
     if (power === 'wind') {
+      ai.windFallFrom = ai.y
+      ai.windPeakY = ai.y
       const dx = end.x - stroke[0].x || scene.player.face, dy = end.y - stroke[0].y
       const length = Math.hypot(dx, dy)
       let pushedX = Math.max(20, Math.min(1080, ai.x + dx / length * 100))

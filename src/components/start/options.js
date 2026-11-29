@@ -70,7 +70,7 @@ export function layoutOptions(scene) {
   }
   scene.optionsButtons.forEach(({ text, hover, hit }, index) => {
     const x = screen.x + screen.width * (detail ? (index + 1) / (scene.optionsButtons.length + 1) : 0.5)
-    const y = screen.y + screen.height * (detail ? 0.90 : 0.52 + index * 0.15)
+    const y = screen.y + screen.height * (detail ? 0.90 : 0.60 + index * 0.13)
     text.setPosition(x, y).setFontSize(Math.max(11, (detail ? 17 : 22) * unit))
     const w = text.width + 30 * unit, h = text.height + 10 * unit
     hover.clear().fillStyle(0x9800e3, 1).fillRoundedRect(x - w / 2, y - h / 2, w, h, h / 2)

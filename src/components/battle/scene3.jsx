@@ -13,7 +13,7 @@ export default createBattleScene('BattleScene3', '/scenes/scene3/water%20bg.png'
           return {
             texture: item.texture.key, x: item.x, y: item.y, scaleX: item.scaleX, scaleY: item.scaleY,
             crop: item.getData('cropRect'),
-            assetName: match ? scene.assetList[Number(match[1])]?.name : 'water bg',
+            assetName: match ? scene.assetList[Number(match[1])]?.name : (item.getData('assetName') || 'water bg'),
             name: String(item.texture.source[0]?.image?.src || item.texture.key),
           }
         })

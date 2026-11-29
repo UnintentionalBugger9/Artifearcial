@@ -298,7 +298,7 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
         const object = this.add.image(x, y, key).setDepth(10)
         const maxSize = Math.min(this.scale.width, this.scale.height) * this.defaultImageSize
         const fitScale = Math.min(this.scale.width / object.width, this.scale.height / object.height, maxSize / Math.max(object.width, object.height))
-        object.setScale(fitScale).setData('sceneImage', true).setInteractive({ useHandCursor: true })
+        object.setScale(fitScale).setData('sceneImage', true).setData('assetName', file.name.replace(/\.[^.]+$/, '')).setInteractive({ useHandCursor: true })
         this.input.setDraggable(object)
         this.selectedObject = object
         this.updateSelectedSize()
