@@ -43,14 +43,7 @@ An optional secret route lets you unlock **Lightning** early, **skip the Ice lev
    - Interact (`P` / `"Enter portal?"`) to save Scene 3's snapshot in `registry['scene3-return-data']` and launch **Scene 4 (`Scene4Level`)**.
 2. **Sacrifice Choice in Scene 4 ([scene4Level.js](src/components/battle/scene4Level.js))**:
    - Interact with the `lightning orb` (`P`). Accepting the sacrifice sets:
-     - `registry.set('lightning-sacrifice', true)`
-     - `registry.set('active-ability', 'lightning')`
-   - Walking right returns you to Scene 3 (`fromScene4: true`).
+   - Removal of fire, water and ice gem
 3. **Skip Ice Level ([waterLevel.js](src/components/battle/waterLevel.js))**:
-   - Exiting Scene 3's right border checks `enterNextScene()`:
-     ```js
-     const next = this.registry.get('lightning-sacrifice') ? 'BattleScene6' : 'BattleScene5'
-     ```
-   - When `lightning-sacrifice` is `true`, **Scene 5 (`Scene5Level`) is skipped**, sending you directly to **Scene 6 (`Scene6Level`)**.
-4. **Two-Power Restriction ([abilityMenu.js](src/components/battle/abilityMenu.js), [combatRules.js](src/components/battle/combatRules.js))**:
-   - `initAbilityMenu` checks `lightning-sacrifice` for `sceneNumber >= 3` and overrides normal 6-gem progression (`PROGRESSION`), locking `unlockedAbilities` to `['wind', 'lightning']` (forfeiting `Fire`, `Water`, `Ice`, and `Earth`, in exchange for skipping Scene 5 and gaining Lightning's `10`-damage advantage against Earth in Scene 6).
+   - Ice level is entirely skipped
+
