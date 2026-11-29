@@ -1,3 +1,7 @@
+import { strokeTouchesBox } from './strokeHit.js'
+import { animateActor } from './actorSizing.js'
+import { hitDamage, remainingHealth } from './combatRules.js'
+import { teleportLevelExit, updateLevelExit } from './levelExit.js'
 import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
@@ -34,14 +38,12 @@ export default class WaterLevel extends Phaser.Scene {
     }
   }
   create() {
-    this.phase = 'intro'; this.view = this.add.container(); this.shurikenShots = []; this.bubbles = []; this.aiBubbleShots = []
+    this.phase = 'intro'; this.view = this.add.container().setDepth(1000); this.shurikenShots = []; this.bubbles = []; this.aiBubbleShots = []
     this.makeAnimations(); createElementEffectAnimations(this, 'water'); this.fitCamera(); this.scale.on('resize', this.fitCamera, this)
     this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,C,E,P,ENTER,ESC')
     initAbilityMenu(this, 3, 'water')
-    this.input.keyboard.on('keydown-ENTER', () => this.advanceDialogue())
-    this.input.keyboard.on('keydown-ESC', () => this.exitLevel())
-    this.input.keyboard.on('keydown-C', () => this.startCanvas())
-    this.input.keyboard.on('keyup-C', () => this.finishCanvas())
+    this.input.keyboard.on('keydown-ENTER', event => { if (!event.repeat) this.advanceDialogue() })
+    this.input.keyboard.on('keydown-ESC', () => { if (this.phase === 'power-canvas') this.cancelPowerCanvas(); else this.exitLevel() })
     this.input.keyboard.on('keydown-E', () => this.tryAbsorb())
     this.input.keyboard.on('keydown-P', () => this.useBoxPortal())
     this.input.on('pointerdown', this.pointerDown, this)
@@ -54,7 +56,6 @@ export default class WaterLevel extends Phaser.Scene {
     if (this.levelData?.skipIntroToBattle || this.fromScene4) this.beginBattle()
     else this.showDialogue('AI-PT', 'You can’t do this to me. I will go back to my original temperature once I absorb this water.', () =>
       showBlurredMessage(this, 'Absorb more water than AI-PT and prevent it from cooling', { onContinue: () => this.beginBattle() }))
-    this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
     fitSceneCamera(this, W, H, '#142b38')
@@ -157,15 +158,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.ai.sprite.setPosition(this.ai.x, this.ai.y).setFlipX(this.ai.face < 0)
     this.animate(this.ai, 'ai-idle')
     createCombatHud(this)
-    this.hud = this.label(22, 140, '', 18).setBackgroundColor('#153a4a').setPadding(9).setDepth(20)
-    this.playerWaterLabel = this.label(22, 80, '', 15).setDepth(20)
-    this.aiWaterLabel = this.label(W - 22, 80, '', 15).setOrigin(1, 0).setDepth(20)
-    this.playerWaterTrack = this.add.rectangle(22, 110, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
-    this.playerWaterFill = this.add.rectangle(22, 110, 0, 12, 0x56d7ef).setOrigin(0).setDepth(21)
-    this.aiWaterTrack = this.add.rectangle(W - 282, 110, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
-    this.aiWaterFill = this.add.rectangle(W - 282, 110, 0, 12, 0xffad5a).setOrigin(0).setDepth(21)
-    this.controls = this.label(22, H - 55, 'A/D or LEFT/RIGHT move · Space jump · Shift dash · K parry · J water shuriken / hold for tsunami\nHold C and draw a bubble · Near the tub, press E to absorb while AI-PT is slowed', 15).setBackgroundColor('#153a4a').setPadding(6).setDepth(20)
-    this.absorbPrompt = this.label(0, 0, 'E  ABSORB', 17).setOrigin(0.5).setBackgroundColor('#176a83').setPadding(9).setDepth(24).setVisible(false)
+    this.absorbPrompt = this.label(0, 0, 'Press E to absorb', 17).setOrigin(0.5).setPadding(9).setDepth(24).setVisible(false)
     this.boxPrompt = createPPrompt(this, () => this.useBoxPortal())
     this.canvasInk = this.add.graphics().setDepth(30)
     this.updateHud()
@@ -215,24 +208,8 @@ export default class WaterLevel extends Phaser.Scene {
     const bottomLayer = this.waterLayers.pop()
     this.retainedWater = bottomLayer?.images || []
   }
-  animate(actor, key, duration = 0) {
-    if (actor === this.ai && key === 'ai-attack') actor.sprite.setOrigin(0.5, 480 / 512).play(key, true).setDisplaySize(300, 300)
-    else {
-      actor.sprite.setOrigin(0.5, actor === this.ai ? 222 / 256 : 218 / 256)
-        .play(key, true).setDisplaySize(145, 145)
-    }
-    if (duration) actor.locked = this.time.now + duration
-  }
-  updateHud() {
-    updateCombatHud(this)
-    const remaining = this.waterLayers?.filter(layer => !layer.consumed).length || 0
-    this.hud?.setText(`WATER RACE  ·  ${remaining} LAYERS LEFT  ·  NEED ${this.targetWater} TO WIN`)
-    const target = Math.max(1, this.targetWater || 1)
-    this.playerWaterFill?.setSize(260 * Phaser.Math.Clamp((this.playerWater || 0) / target, 0, 1), 12)
-    this.aiWaterFill?.setSize(260 * Phaser.Math.Clamp((this.aiWater || 0) / target, 0, 1), 12)
-    this.playerWaterLabel?.setText(`ANTONIO  ${this.playerWater || 0}/${target}${this.playerChannel ? `  ABSORB ${Math.floor(100 * this.playerChannel.progress / this.absorbDuration('player'))}%` : ''}`)
-    this.aiWaterLabel?.setText(`AI-PT  ${this.aiWater || 0}/${target}${this.aiChannel ? `  ABSORB ${Math.floor(100 * this.aiChannel.progress / this.absorbDuration('ai'))}%` : ''}`)
-  }
+  animate(actor, key, duration = 0) { animateActor(this, actor, key, duration, 145) }
+  updateHud() { updateCombatHud(this) }
   nearTub(actor = this.player) {
     return Boolean(actor && this.tub && Phaser.Math.Distance.Between(actor.x, actor.y, this.tub.x, this.tub.y) < 190)
   }
@@ -304,12 +281,11 @@ export default class WaterLevel extends Phaser.Scene {
     this.oldFilter = this.game.canvas.style.filter; this.game.canvas.style.filter = 'grayscale(1)'
     this.pauseShade = this.add.rectangle(0, 0, W, H, 0x000000, 0.52).setDepth(32)
     this.canvasInk = this.add.graphics().setDepth(33)
-    this.canvasTip = this.label(W / 2, 22, 'PAUSED · DRAW A WATER BUBBLE · RELEASE C', 18).setOrigin(0.5).setDepth(34)
   }
   finishCanvas() {
     if (this.phase !== 'canvas') return
     this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1
-    this.pauseShade?.destroy(); this.canvasTip?.destroy(); this.phase = 'battle'
+    this.pauseShade?.destroy(); this.phase = 'battle'
     if (this.pendingBubble) this.createBubble(this.pendingBubble.x, this.pendingBubble.y)
     this.pendingBubble = null; this.stroke = null; this.canvasInk.clear()
   }
@@ -407,7 +383,7 @@ export default class WaterLevel extends Phaser.Scene {
         width: 215, height: 125, depth: 16, flipX: this.player.face > 0, lifespan: 1300,
       })
       this.tweens.add({ targets: wave, x: this.player.x + this.player.face * 500, alpha: 0, duration: 900, onComplete: () => wave?.destroy() })
-      if (Math.abs(this.ai.x - this.player.x) < 490) { this.ai.x += this.player.face * 210; this.damageAI(16, 2500) }
+      if (Math.abs(this.ai.x - this.player.x) < 490) { this.damageAI(16, 2000) }
     } else {
       const shot = playElementEffect(this, 'water', 'attack', this.player.x + this.player.face * 24, this.player.y - 80, {
         width: 105, height: 79, depth: 14, flipX: this.player.face > 0, lifespan: 1600,
@@ -415,10 +391,13 @@ export default class WaterLevel extends Phaser.Scene {
       this.shurikenShots.push({ sprite: shot, vx: this.player.face * 570, expires: this.time.now + 1600 })
     }
   }
-  tryWindLeaf() {
-    if (!this.leaf || !this.lbox || this.boxDropped) return false
+  tryWindLeaf(stroke) {
+    if (!this.leaf || !this.lbox || this.boxDropped || this.fromScene4 || this.phase !== 'battle') return false
     const dx = this.leaf.x - this.player.x
-    if (dx * this.player.face < -25 || dx * this.player.face > 480 || Math.abs(this.leaf.y - (this.player.y - 75)) > 170) return false
+    if (stroke) {
+      const w = Math.max(30, this.leaf.displayWidth / 2), h = Math.max(30, this.leaf.displayHeight / 2)
+      if (!strokeTouchesBox(stroke, this.leaf.x - w, this.leaf.y - h, this.leaf.x + w, this.leaf.y + h)) return false
+    } else if (dx * this.player.face < -25 || dx * this.player.face > 480 || Math.abs(this.leaf.y - (this.player.y - 75)) > 170) return false
     this.boxDropped = true
     this.attackReady = this.time.now + 500
     this.animate(this.player, 'mc-attack', 350)
@@ -432,14 +411,14 @@ export default class WaterLevel extends Phaser.Scene {
         .sort((a, b) => a.y - b.y)[0] || this.platforms.reduce((best, platform) => Math.abs(platform.y - this.lbox.y) < Math.abs(best.y - this.lbox.y) ? platform : best, this.platforms[0])
       this.lbox.setDepth(14)
       this.tweens.add({ targets: this.lbox, y: floor.y - this.lbox.displayHeight / 2, duration: 700, ease: 'Quad.easeIn',
-        onComplete: () => { this.boxLanded = true },
+        onComplete: () => { this.boxLanded = true; this.useBoxPortal(true) },
       })
     } })
     return true
   }
-  useBoxPortal() {
-    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4 || this.registry.get('story-flow')) return
-    if (Phaser.Math.Distance.Between(this.player.x, this.player.y - 65, this.lbox.x, this.lbox.y) > 120) return
+  useBoxPortal(fromCanvas = false) {
+    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4) return
+    if (!fromCanvas && Phaser.Math.Distance.Between(this.player.x, this.player.y - 65, this.lbox.x, this.lbox.y) > 120) return
     showPortalChoice(this, 'Enter portal?', '', () => {
       this.registry.set('lightning-sacrifice', false)
       this.registry.set('scene3-return-data', this.levelData)
@@ -454,41 +433,54 @@ export default class WaterLevel extends Phaser.Scene {
     this.scene.stop('BattleScene3')
     this.scene.start(next, { autoStartLevel: true })
   }
-  damageAI(amount, duration = 2000, teleportBehindPlayer = false) {
+  damageAI(amount, duration = 2000, sourcePower) {
     if (this.phase !== 'battle') return
-    this.aiHp = Math.max(0, this.aiHp - amount)
+    this.aiHp = remainingHealth(this.aiHp, hitDamage(this, 'ai', amount, sourcePower))
     updateCombatHud(this)
     if (!this.aiHp) { this.winLevel(); return }
     this.aiAttackToken++
     this.aiBusy = false
     this.ai.sprite.setAlpha(1)
     this.ai.hunting = false
-    const platform = teleportBehindPlayer ? (this.player.platform || this.ai.homePlatform) : this.ai.homePlatform
-    const behindX = this.player.x - (this.player.face || 1) * 112
-    this.ai.x = Phaser.Math.Clamp(teleportBehindPlayer ? behindX : this.ai.homeX, platform.left + 10, platform.right - 10)
-    this.ai.y = platform.y + this.ai.groundOffset; this.ai.vx = 0; this.ai.vy = 0; this.ai.platform = platform
-    this.ai.face = this.tub.x < this.ai.x ? -1 : 1
-    this.ai.sprite.setPosition(this.ai.x, this.ai.y).setFlipX(this.ai.face < 0)
+    this.ai.vx = 0
     this.applySlow(this.ai, duration)
+    this.hitTeleport?.remove(false)
+    this.hitTeleport = this.time.delayedCall(duration, () => {
+      if (this.phase !== 'battle') return
+      const platform = this.player.platform || this.ai.homePlatform
+      this.ai.x = Phaser.Math.Clamp(this.player.x - (this.player.face || 1) * 112, platform.left + 10, platform.right - 10)
+      this.ai.y = platform.y + this.ai.groundOffset; this.ai.vx = 0; this.ai.vy = 0; this.ai.platform = platform
+      this.ai.face = this.player.x >= this.ai.x ? 1 : -1
+      this.ai.sprite.setPosition(this.ai.x, this.ai.y).setFlipX(this.ai.face < 0).setAlpha(1)
+    })
     this.aiBubbleShots.forEach(shot => shot.sprite.destroy()); this.aiBubbleShots = []
     this.floatText(this.ai.x, this.ai.y - 100, 'AI-PT SLOWED', '#b7f8ff')
   }
   damagePlayer(amount) {
     if (this.phase !== 'battle' || this.time.now < (this.playerHurtUntil || 0)) return
-    this.playerHp = Math.max(0, this.playerHp - amount)
+    this.playerHp = remainingHealth(this.playerHp, hitDamage(this, 'player', amount))
     this.playerHurtUntil = this.time.now + 750
     updateCombatHud(this)
     if (!this.playerHp) this.failLevel()
   }
+  clearWaterEffects() {
+    this.hitTeleport?.remove(false); this.hitTeleport = null
+    this.aiAttackToken++; this.aiBusy = false
+    this.playerChannel = null; this.aiChannel = null
+    for (const actor of [this.player, this.ai]) {
+      actor.slowVisual?.destroy(); actor.slowVisual = null; actor.slowUntil = 0; actor.wasSlowed = false
+    }
+    for (const shot of [...this.aiBubbleShots, ...this.shurikenShots]) shot.sprite.destroy()
+    for (const bubble of this.bubbles) bubble.circle.destroy()
+    for (const object of [...(this.children?.list || [])]) if (/^(?:water-bubble|scene-fx-water-draw)$/.test(object.texture?.key || '')) object.destroy()
+    this.aiBubbleShots = []; this.shurikenShots = []; this.bubbles = []
+  }
   winLevel() {
     if (this.phase !== 'battle') return
     this.phase = 'ending'
+    this.clearWaterEffects()
     this.showDialogue('AI-PT', 'Come on, kid. What do they feed you on Earth?', () => {
-      this.clearView(); this.phase = 'escape'
-      this.tweens.add({ targets: this.ai.sprite, x: W + 150, alpha: 0, duration: 1300, onComplete: () => {
-        if (this.registry.get('story-flow')) this.scene.start('BattleScene5', { autoStartLevel: true })
-        else this.exitLevel()
-      } })
+      teleportLevelExit(this, 'BattleScene5')
     })
   }
   failLevel() {
@@ -500,6 +492,7 @@ export default class WaterLevel extends Phaser.Scene {
     })
   }
   update(_time, delta) {
+    if (updateLevelExit(this, delta)) return
     if (this.phase !== 'battle') return
     const now = this.time.now, dt = Math.min(delta / 1000, 0.033), p = this.player, ai = this.ai
     const just = key => Phaser.Input.Keyboard.JustDown(key)
@@ -564,7 +557,7 @@ export default class WaterLevel extends Phaser.Scene {
         shot.sprite.destroy()
         if (!this.isSlowed(ai) && now >= this.aiHitReady) {
           this.aiHitReady = now + 850
-          this.damageAI(9, 2000, true)
+          this.damageAI(9, 2000, 'water')
         }
       } else if (now > shot.expires) shot.sprite.destroy()
     }
@@ -594,9 +587,8 @@ export default class WaterLevel extends Phaser.Scene {
     this.aiBubbleShots = this.aiBubbleShots.filter(shot => shot.sprite.active)
 
     this.absorbPrompt.setVisible(this.nearTub(p))
-    this.absorbPrompt.setText(this.canAbsorb(p, ai) ? 'E  ABSORB' : 'SLOW AI-PT FIRST')
     this.absorbPrompt.setPosition(this.tub.x, this.tub.y - this.tub.displayHeight / 2 - 24)
-    const nearBox = !this.fromScene4 && !this.registry.get('story-flow') && this.boxLanded && this.lbox && Phaser.Math.Distance.Between(p.x, p.y - 65, this.lbox.x, this.lbox.y) < 120
+    const nearBox = !this.fromScene4 && this.boxLanded && this.lbox && Phaser.Math.Distance.Between(p.x, p.y - 65, this.lbox.x, this.lbox.y) < 120
     this.boxPrompt.setVisible(Boolean(nearBox))
     if (nearBox) this.boxPrompt.setPosition(this.lbox.x, this.lbox.y - this.lbox.displayHeight / 2 - 28)
     if (this.fromScene4 && move > 0 && p.x >= W - 35) this.enterNextScene()

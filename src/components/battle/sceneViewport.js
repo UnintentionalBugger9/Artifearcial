@@ -1,11 +1,11 @@
 import { blurDialogueBackdrop } from './dialogueFx.js'
 
 export function fitSceneCamera(scene, width, height, backgroundColor) {
-  const zoom = Math.min(scene.scale.width / width, scene.scale.height / height)
-  scene.visibleWorldWidth = scene.scale.width / zoom
-  scene.visibleWorldHeight = scene.scale.height / zoom
+  const zoomX = scene.scale.width / width, zoomY = scene.scale.height / height
+  scene.visibleWorldWidth = width
+  scene.visibleWorldHeight = height
   scene.cameras.main.setViewport(0, 0, scene.scale.width, scene.scale.height)
-    .setZoom(zoom).centerOn(width / 2, height / 2).setBackgroundColor(backgroundColor)
+    .setZoom(zoomX, zoomY).centerOn(width / 2, height / 2).setBackgroundColor(backgroundColor)
 }
 
 export function addSceneMarginBackdrop(scene, levelData, width, height, container = null) {

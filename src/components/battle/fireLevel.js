@@ -1,3 +1,6 @@
+import { animateActor } from './actorSizing.js'
+import { hitDamage, remainingHealth } from './combatRules.js'
+import { teleportLevelExit, updateLevelExit } from './levelExit.js'
 import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
@@ -32,15 +35,13 @@ export default class FireLevel extends Phaser.Scene {
     }
   }
   create() {
-    this.phase = 'intro'; this.view = this.add.container(); this.projectiles = []
+    this.phase = 'intro'; this.view = this.add.container().setDepth(1000); this.projectiles = []
     this.makeAnimations(); this.fitCamera(); this.scale.on('resize', this.fitCamera, this)
     createElementEffectAnimations(this, 'fire')
     this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,C,P,ENTER,ESC')
     initAbilityMenu(this, 2, 'fire')
-    this.input.keyboard.on('keydown-ENTER', () => this.advanceDialogue())
-    this.input.keyboard.on('keydown-ESC', () => this.exitLevel())
-    this.input.keyboard.on('keydown-C', () => this.startCanvas())
-    this.input.keyboard.on('keyup-C', () => this.finishCanvas())
+    this.input.keyboard.on('keydown-ENTER', event => { if (!event.repeat) this.advanceDialogue() })
+    this.input.keyboard.on('keydown-ESC', () => { if (this.phase === 'power-canvas') this.cancelPowerCanvas(); else this.exitLevel() })
     this.input.keyboard.on('keydown-P', () => this.useBarrel())
     this.input.on('pointerdown', this.pointerDown, this)
     this.input.on('pointermove', this.pointerMove, this)
@@ -53,7 +54,6 @@ export default class FireLevel extends Phaser.Scene {
     else this.showDialogue('AI-PT', 'Fighting you really took a lot of power and overheated me.', () =>
       this.showDialogue('AI-PT', 'As a result, this world of mine has been engulfed in fire.', () =>
         this.showDialogue('AI-PT', 'Worry not. This shall be the end of you, pitiful human.', () => this.beginBattle())))
-    this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
     fitSceneCamera(this, W, H, '#1e1e1e')
@@ -137,8 +137,6 @@ export default class FireLevel extends Phaser.Scene {
     this.player = this.actor(this.platforms[0].left + 35, 'mc-idle')
     this.ai = this.actor(this.platforms.at(-1).right - 35, 'ai-idle')
     createCombatHud(this)
-    this.hud = this.label(22, 90, '', 17).setBackgroundColor('#241a17').setPadding(8).setDepth(20)
-    this.controls = this.label(22, H - 55, 'A/D or ←/→ move · Space jump · Shift dash · K parry · J fireball / hold to erupt\nHold C and draw to create lava plumes · P near barrel: interact', 15).setBackgroundColor('#241a17').setPadding(6).setDepth(20)
     this.prompt = createPPrompt(this, () => this.useBarrel())
     this.canvasInk = this.add.graphics().setDepth(31)
     this.updateHud()
@@ -149,15 +147,7 @@ export default class FireLevel extends Phaser.Scene {
     const sprite = setActorFeetOrigin(this.add.sprite(x, floor.y, animation), animation).setDepth(10).setDisplaySize(145, 145).play(animation)
     return { sprite, x, y: floor.y, vx: 0, vy: 0, face: 1, grounded: true, locked: 0, stunned: 0 }
   }
-  animate(actor, key, duration = 0) {
-    if (actor === this.ai && key === 'ai-attack') actor.sprite.setOrigin(0.5, 480 / 512).play(key, true).setDisplaySize(300, 300)
-    else {
-      const isMcAttack = actor === this.player && key === 'mc-attack'
-      actor.sprite.setOrigin(0.5, actor === this.ai ? 222 / 256 : isMcAttack ? 234 / 256 : 218 / 256)
-        .play(key, true).setDisplaySize(isMcAttack ? 122 : 145, isMcAttack ? 122 : 145)
-    }
-    if (duration) actor.locked = this.time.now + duration
-  }
+  animate(actor, key, duration = 0) { animateActor(this, actor, key, duration, 145) }
   pointerPoint(pointer) { return this.cameras.main.getWorldPoint(pointer.x, pointer.y) }
   pointerDown(pointer) { if (this.phase === 'canvas' && this.keys.C.isDown) this.stroke = [this.pointerPoint(pointer)] }
   pointerMove(pointer) {
@@ -172,12 +162,11 @@ export default class FireLevel extends Phaser.Scene {
     this.oldFilter = this.game.canvas.style.filter; this.game.canvas.style.filter = 'grayscale(1)'
     this.pauseShade = this.add.rectangle(0, 0, W, H, 0x000000, 0.52).setDepth(35)
     this.canvasInk = this.add.graphics().setDepth(36)
-    this.canvasTip = this.label(W / 2, 22, 'PAUSED · DRAW LAVA PLUMES · RELEASE C', 18).setOrigin(0.5).setDepth(37)
   }
   finishCanvas() {
     if (this.phase !== 'canvas') return
     this.game.canvas.style.filter = this.oldFilter || ''; this.time.timeScale = 1; this.tweens.timeScale = 1
-    this.pauseShade?.destroy(); this.canvasTip?.destroy(); this.phase = 'battle'
+    this.pauseShade?.destroy(); this.phase = 'battle'
     if (this.pendingPlumeX !== undefined) this.createPlumes(this.pendingPlumeX)
     this.pendingPlumeX = undefined
     this.stroke = null; this.canvasInk.clear()
@@ -194,21 +183,14 @@ export default class FireLevel extends Phaser.Scene {
       onContinue: () => { this.phase = 'battle' },
     })
   }
-  updateHud() {
-    if (this.hud) this.hud.setText(`POWER ${this.activeAbility.toUpperCase()} · Fire ${this.time.now >= this.fireReady ? 'ready' : 'cooling'} · Canvas ${this.time.now >= this.windReady ? 'ready' : 'cooling'}`)
-    updateCombatHud(this)
-  }
-  damageAI(amount) {
+  updateHud() { updateCombatHud(this) }
+  damageAI(amount, _duration, sourcePower) {
     if (this.phase !== 'battle') return
-    this.aiHp = Math.max(0, this.aiHp - amount)
+    this.aiHp = remainingHealth(this.aiHp, hitDamage(this, 'ai', amount, sourcePower))
     updateCombatHud(this)
     this.floatText(this.ai.x, this.ai.y - 110, `-${amount}`)
     if (!this.aiHp) this.showDialogue('AI-PT', 'No, I need to cool down fast. This is too overwhelming for my GPU.', () => {
-      this.phase = 'escape'
-      this.tweens.add({ targets: this.ai.sprite, x: W + 150, alpha: 0, duration: 1200, onComplete: () => {
-        if (this.registry.get('story-flow')) this.scene.start('BattleScene3', { autoStartLevel: true })
-        else this.exitLevel()
-      } })
+      teleportLevelExit(this, 'BattleScene3')
     })
   }
   floatText() { return null }
@@ -235,7 +217,7 @@ export default class FireLevel extends Phaser.Scene {
   }
   damagePlayer(amount) {
     if (this.phase !== 'battle' || this.time.now < (this.hurtUntil || 0)) return
-    this.hp = Math.max(0, this.hp - amount)
+    this.hp = remainingHealth(this.hp, hitDamage(this, 'player', amount))
     this.hurtUntil = this.time.now + 850
     updateCombatHud(this)
     if (!this.hp) {
@@ -256,6 +238,7 @@ export default class FireLevel extends Phaser.Scene {
     if (actor === this.player && actor.y > H - 45) this.respawn()
   }
   update(_time, delta) {
+    if (updateLevelExit(this, delta)) return
     if (this.phase !== 'battle') return
     const now = this.time.now, dt = Math.min(delta / 1000, 0.033), p = this.player, ai = this.ai
     const just = key => Phaser.Input.Keyboard.JustDown(key)
@@ -280,13 +263,21 @@ export default class FireLevel extends Phaser.Scene {
         this.nextAI = now + 2200; ai.sprite.setAlpha(0)
         this.time.delayedCall(430, () => {
           if (this.phase !== 'battle') return
-          const platform = Phaser.Utils.Array.GetRandom(this.platforms)
-          ai.x = Phaser.Math.Clamp(p.x + (Math.random() < 0.5 ? -110 : 110), platform.left + 10, platform.right - 10)
-          ai.y = platform.y; ai.vy = 0; ai.sprite.setPosition(ai.x, ai.y).setAlpha(1)
+          if (this.time.now < (this.aiFrozenUntil || 0)) { ai.sprite.setAlpha(1); return }
+          const underneath = this.platforms.filter(platform => p.x >= platform.left && p.x <= platform.right)
+          const platform = (underneath.length ? underneath : this.platforms).reduce((best, candidate) => {
+            const distance = ground => Math.abs(ground.y - p.y) + Math.max(ground.left - p.x, 0, p.x - ground.right)
+            return distance(candidate) < distance(best) ? candidate : best
+          })
+          ai.x = Phaser.Math.Clamp(p.x - p.face * 105, platform.left + 10, platform.right - 10)
+          if (Math.abs(ai.x - p.x) < 35) ai.x = Phaser.Math.Clamp(p.x + p.face * 105, platform.left + 10, platform.right - 10)
+          ai.y = platform.y; ai.vx = 0; ai.vy = 0; ai.face = p.x >= ai.x ? 1 : -1
+          ai.sprite.setPosition(ai.x, ai.y).setFlipX(ai.face < 0).setAlpha(1)
           this.animate(ai, 'ai-attack', 650)
           this.time.delayedCall(400, () => {
-            if (this.phase !== 'battle') return
-            if (Math.abs(p.x - ai.x) < 135) {
+            if (this.phase !== 'battle' || this.time.now < (this.aiFrozenUntil || 0)) return
+            const forwardDistance = (p.x - ai.x) * ai.face
+            if (forwardDistance >= 0 && forwardDistance < 135 && Math.abs(p.y - ai.y) < 90) {
               if (this.time.now < this.parryUntil || this.time.now < this.dashUntil) { gainCombatPower(this); ai.stunned = this.time.now + 1000 }
               else this.damagePlayer(20)
             } else gainCombatPower(this)
@@ -299,7 +290,7 @@ export default class FireLevel extends Phaser.Scene {
     this.projectiles.forEach(shot => {
       if (!shot.sprite.active) return
       shot.sprite.x += shot.vx * dt
-      if (Math.abs(shot.sprite.x - ai.x) < 45 && Math.abs(shot.sprite.y - ai.y + 60) < 75) { shot.sprite.destroy(); this.damageAI(10) }
+      if (Math.abs(shot.sprite.x - ai.x) < 45 && Math.abs(shot.sprite.y - ai.y + 60) < 75) { shot.sprite.destroy(); this.damageAI(10, undefined, 'fire') }
       else if (now > shot.expires) shot.sprite.destroy()
     })
     this.projectiles = this.projectiles.filter(shot => shot.sprite.active)

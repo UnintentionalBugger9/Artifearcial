@@ -1,3 +1,4 @@
+import { openOptions, layoutOptions } from './options.js'
 import Phaser from 'phaser'
 import { createDialogueContinue } from '../battle/dialogueFx.js'
 
@@ -12,6 +13,16 @@ export default class StartScene extends Phaser.Scene {
     this.promptIndex = 0
     this.promptText = ''
     this.cursorVisible = true
+  }
+
+  init(data = {}) {
+    this.optionsState = null; this.optionsObjects = []
+    this.playEnding = Boolean(data.playEnding)
+    this.endingSequenceRunning = false
+    this.endingHomeMode = false
+    this.endingCanAdvance = false
+    this.endingOverlay = null
+    this.endingContinue = null
   }
 
   preload() {
@@ -48,7 +59,7 @@ export default class StartScene extends Phaser.Scene {
       color: '#bb8be8',
     }).setOrigin(0.5)
 
-    this.menuButtons = ['Start', 'End Scene', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6'].map((label) => {
+    this.menuButtons = ['Start', 'Options', 'End Scene', 'Scene 1', 'Scene 2', 'Scene 3', 'Scene 4', 'Scene 5', 'Scene 6', ...(localStorage.getItem('artifearcia:completed') ? ['Replay'] : [])].map((label) => {
       const hover = this.add.graphics().setVisible(false)
       const text = this.add.text(0, 0, label, {
         fontFamily: 'Bricolage Grotesque, sans-serif',
@@ -59,11 +70,15 @@ export default class StartScene extends Phaser.Scene {
       hitArea.on('pointerover', () => hover.setVisible(true))
       hitArea.on('pointerout', () => hover.setVisible(false))
       hitArea.on('pointerdown', () => {
-        if (label === 'Start') {
+        if (label === 'Start' || label === 'Replay') {
+          this.registry.set('replay-unlocked', label === 'Replay')
+          this.registry.set('active-ability', 'wind')
           this.registry.set('lightning-sacrifice', false)
           this.registry.set('story-flow', false)
           this.scene.launch('CutsceneStart')
           this.scene.sleep()
+        } else if (label === 'Options') {
+          openOptions(this)
         } else if (label === 'End Scene') {
           this.registry.set('story-flow', false)
           this.startEndingSequence()
@@ -75,7 +90,7 @@ export default class StartScene extends Phaser.Scene {
           window.dispatchEvent(new CustomEvent(`game:${label.toLowerCase()}`))
         }
       })
-      return { hover, text, hitArea }
+      return { label, hover, text, hitArea }
     })
 
     this.layout()
@@ -90,7 +105,7 @@ export default class StartScene extends Phaser.Scene {
       delay: 480,
       loop: true,
       callback: () => {
-        if (this.endingSequenceRunning || this.endingHomeMode) {
+        if (this.endingSequenceRunning || this.endingHomeMode || this.optionsState) {
           this.cursor.setVisible(false)
           return
         }
@@ -98,6 +113,7 @@ export default class StartScene extends Phaser.Scene {
         this.cursor.setVisible(this.cursorVisible)
       },
     })
+    if (this.playEnding) this.startEndingSequence()
   }
 
   layout() {
@@ -145,15 +161,10 @@ export default class StartScene extends Phaser.Scene {
 
     // this.component.setPosition(screen.x + screen.width / 2, screen.y + screen.height * 0.515)
     //   .setFontSize(font(14, 10))
-    const buttonPositions = [
-      { x: 0.5, y: 0.52 }, { x: 0.8, y: 0.52 },
-      { x: 0.32, y: 0.64 }, { x: 0.68, y: 0.64 },
-      { x: 0.32, y: 0.76 }, { x: 0.68, y: 0.76 },
-      { x: 0.32, y: 0.88 }, { x: 0.68, y: 0.88 },
-    ]
+    const positions = { Start: [0.5, 0.50], Options: [0.5, 0.60], 'End Scene': [0.82, 0.50], Replay: [0.18, 0.50], 'Scene 1': [0.32, 0.70], 'Scene 2': [0.68, 0.70], 'Scene 3': [0.32, 0.80], 'Scene 4': [0.68, 0.80], 'Scene 5': [0.32, 0.90], 'Scene 6': [0.68, 0.90] }
     this.menuButtons.forEach((button, index) => {
-      const centerX = screen.x + screen.width * buttonPositions[index].x
-      const centerY = screen.y + screen.height * buttonPositions[index].y
+      const centerX = screen.x + screen.width * positions[button.label][0]
+      const centerY = screen.y + screen.height * positions[button.label][1]
       const isHomeAction = index === 0 || index === 1
       button.text.setPosition(centerX, centerY).setFontSize(font(index === 0 ? 22 : index === 1 ? 14 : 17, index === 0 ? 15 : 11))
       const boxWidth = Math.max(button.text.width + 30 * unit, index === 0 ? 92 * unit : isHomeAction ? 88 * unit : 72 * unit)
@@ -162,6 +173,7 @@ export default class StartScene extends Phaser.Scene {
         .fillRoundedRect(centerX - boxWidth / 2, centerY - boxHeight / 2, boxWidth, boxHeight, boxHeight / 2)
       button.hitArea.setPosition(centerX, centerY).setSize(Math.max(boxWidth, screen.width * 0.25), boxHeight + 5 * unit)
     })
+    layoutOptions(this)
   }
 
   startPromptLoop() {

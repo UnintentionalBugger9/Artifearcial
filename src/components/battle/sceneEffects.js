@@ -1,4 +1,9 @@
 const SHEETS = {
+  lightning: {
+    attack: { path: 'lightning/attack.png', width: 96, height: 48, frames: 20, rate: 1000 / 60 },
+    draw: { path: 'lightning/draw.png', width: 112, height: 112, frames: 13, rate: 1000 / 60 },
+    ult: { path: 'lightning/ult.png', width: 96, height: 128, frames: 18, rate: 12.5 },
+  },
   wind: {
     attack: { path: 'wind/attack_manifest.png', width: 72, height: 32, frames: 9, rate: 16 },
     draw: { path: 'wind/draw.png', width: 96, height: 48, frames: 8, rate: 14 },
@@ -26,6 +31,7 @@ const SHEETS = {
 }
 
 const SIZE = {
+  lightning: { attack: [120, 60], draw: [150, 150], ult: [130, 174] },
   wind: { attack: [80, 37], draw: [90, 46], ult: [75, 115] },
   fire: { attack: [85, 57], draw: [80, 100], ult: [90, 150] },
   water: { attack: [85, 64], draw: [65, 65], ult: [175, 100] },

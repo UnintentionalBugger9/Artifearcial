@@ -19,7 +19,7 @@ export function createDialoguePortrait(scene, key, height, depth = 51) {
 }
 
 export function createDialogueContinue(scene, x, y, callback) {
-  return scene.add.text(x, y, 'ENTER  →', {
+  return scene.add.text(x, y, 'ENTER  \u2192', {
     fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '16px', color: '#ffffff',
     padding: { left: 8, right: 8, top: 6, bottom: 6 },
     shadow: { offsetX: 0, offsetY: 2, color: '#000000', blur: 5, fill: true },
@@ -30,51 +30,93 @@ export function createDialogueContinue(scene, x, y, callback) {
 }
 
 export function showBlurredMessage(scene, message, { onContinue, onRetry, onQuit } = {}) {
-  scene.messageOverlay?.forEach(object => object.destroy())
-  const { width, height } = scene.levelData?.width && scene.levelData?.height
-    ? { width: 1100, height: 620 }
-    : { width: scene.scale.width, height: scene.scale.height }
-  const objects = []
-  const add = object => { objects.push(object); return object }
+  scene.clearMessageOverlay?.()
+  scene.clearView?.()
+  const previousPhase = scene.phase
+  scene.phase = 'message'
+  scene.nextDialogue = null
+  const width = 1100, height = 620
+  const liveBattle = Boolean(scene.player?.sprite?.active)
+  const blurred = []
+  const animations = []
+  if (liveBattle) {
+    for (const object of [...scene.children.list]) {
+      if (!object.active || !object.visible) continue
+      if (object.anims?.isPlaying && !object.anims.isPaused) {
+        object.anims.pause()
+        animations.push(object.anims)
+      }
+      if (!object.enableFilters || !scene.game.renderer?.gl) continue
+      try {
+        const filters = object.enableFilters().filters.external
+        blurred.push({ filters, filter: filters.addBlur(0, 2.4, 2.4, 0.9, 0xffffff, 3) })
+      } catch { /* The shade still provides contrast without WebGL filters. */ }
+    }
+  }
+  const overlay = scene.add.container().setDepth(2000)
+  const add = object => { overlay.add(object); return object }
   const data = scene.levelData
-  if (data?.snapshot?.length) data.snapshot.forEach((item, index) => {
-    if (!scene.textures.exists(item.texture)) return
-    const transform = mapEditorImage(item, data, width, height)
-    const image = blurDialogueBackdrop(scene.add.image(transform.x, transform.y, item.texture)
-      .setScale(transform.scaleX, transform.scaleY).setDepth(150 + index))
-    if (item.crop) image.setCrop(item.crop.x, item.crop.y, item.crop.width, item.crop.height)
-    add(image)
-  })
-  add(scene.add.rectangle(0, 0, width, height, 0x08090d, 0.52).setOrigin(0).setDepth(180))
+  const coverWidth = Math.max(width, scene.visibleWorldWidth || width)
+  const coverHeight = Math.max(height, scene.visibleWorldHeight || height)
+  if (!liveBattle) {
+    add(scene.add.rectangle(width / 2, height / 2, coverWidth, coverHeight, 0x08090d))
+    data?.snapshot?.forEach(item => {
+      if (!scene.textures.exists(item.texture)) return
+      const transform = mapEditorImage(item, data, width, height)
+      const image = blurDialogueBackdrop(scene.add.image(transform.x, transform.y, item.texture)
+        .setScale(transform.scaleX, transform.scaleY))
+      if (item.crop) image.setCrop(item.crop.x, item.crop.y, item.crop.width, item.crop.height)
+      add(image)
+    })
+  }
+  add(scene.add.rectangle(width / 2, height / 2, coverWidth, coverHeight, 0x08090d, 0.42)
+    .setInteractive().on('pointerdown', (_pointer, _x, _y, event) => event.stopPropagation()))
   add(scene.add.text(width / 2, height * 0.38, message, {
     fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '27px', color: '#ffffff', align: 'center',
-    wordWrap: { width: width * 0.76 }, lineSpacing: 7, shadow: { offsetX: 0, offsetY: 2, color: '#000000', blur: 5, fill: true },
-  }).setOrigin(0.5).setDepth(181))
+    wordWrap: { width: width * 0.76 }, lineSpacing: 7,
+    shadow: { offsetX: 0, offsetY: 2, color: '#000000', blur: 5, fill: true },
+  }).setOrigin(0.5))
+  const timeScale = scene.time.timeScale, tweenScale = scene.tweens.timeScale
+  scene.time.timeScale = 0
+  scene.tweens.timeScale = 0
+  let closed = false
+  const cleanup = () => {
+    if (closed) return
+    closed = true
+    scene.input.keyboard.off('keydown-ENTER', continueMessage)
+    scene.events.off('shutdown', cleanup)
+    overlay.destroy(true)
+    blurred.forEach(({ filters, filter }) => { if (filters.list?.includes(filter)) filters.remove(filter) })
+    animations.forEach(animation => { if (animation.parent?.active) animation.resume() })
+    scene.clearMessageOverlay = null
+    scene.time.timeScale = timeScale
+    scene.tweens.timeScale = tweenScale
+  }
   const finish = callback => {
-    scene.clearMessageOverlay?.()
+    if (closed) return
+    cleanup()
+    scene.phase = previousPhase
     callback?.()
   }
+  const continueMessage = event => {
+    if (!event?.repeat) finish(onContinue)
+  }
+  const button = (label, x, callback) => add(scene.add.text(x, height * 0.62, label, {
+    fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '18px', color: '#ffffff',
+    padding: { left: 24, right: 24, top: 11, bottom: 11 },
+  }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerdown', (_pointer, _x, _y, event) => {
+    event.stopPropagation()
+    finish(callback)
+  }))
   if (onContinue) {
-    const continueMessage = () => {
-      scene.input.keyboard.off('keydown-ENTER', continueMessage)
-      finish(onContinue)
-    }
-    add(scene.add.text(width / 2, height * 0.62, 'ENTER  →', {
-      fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '17px', color: '#ffffff', padding: 8,
-    }).setOrigin(0.5).setDepth(182).setInteractive({ useHandCursor: true }).on('pointerdown', continueMessage))
-    scene.input.keyboard.once('keydown-ENTER', continueMessage)
+    button('ENTER  \u2192', width / 2, onContinue)
+    scene.input.keyboard.on('keydown-ENTER', continueMessage)
   }
   if (onRetry) {
-    const addButton = (label, x, callback) => add(scene.add.text(x, height * 0.61, label, {
-      fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '18px', color: '#ffffff', backgroundColor: '#222222', padding: { left: 24, right: 24, top: 11, bottom: 11 },
-    }).setOrigin(0.5).setDepth(182).setInteractive({ useHandCursor: true }).on('pointerdown', () => finish(callback)))
-    addButton('RETRY', width / 2 - 80, onRetry)
-    addButton('QUIT', width / 2 + 80, onQuit || (() => scene.scene.start('StartScene')))
+    button('RETRY', width / 2 - 80, onRetry)
+    button('QUIT', width / 2 + 80, onQuit || (() => scene.scene.start('StartScene')))
   }
-  scene.messageOverlay = objects
-  scene.clearMessageOverlay = () => {
-    scene.messageOverlay?.forEach(object => object.destroy())
-    scene.messageOverlay = null
-  }
-  return scene.messageOverlay
+  scene.clearMessageOverlay = cleanup
+  scene.events.once('shutdown', cleanup)
+  return overlay
 }

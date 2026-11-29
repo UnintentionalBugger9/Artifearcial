@@ -1,3 +1,8 @@
+import { animateActor } from './actorSizing.js'
+import { initAbilityMenu, preloadAbilityMenu } from './abilityMenu.js'
+import { remainingHealth } from './combatRules.js'
+import { prepareLevelExit, updateLevelExit } from './levelExit.js'
+import { fitSceneCamera } from './sceneViewport.js'
 import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
@@ -17,6 +22,7 @@ export default class Scene5Level extends Phaser.Scene {
   init(data) { this.levelData = data }
   preload() {
     preloadCombatHud(this)
+    preloadAbilityMenu(this)
     preloadElementEffects(this, 'ice')
     if (!this.textures.exists('s5-portrait-mc')) this.load.image('s5-portrait-mc', '/dialogue/mc%20dialogue.png')
     if (!this.textures.exists('s5-portrait-ai')) this.load.image('s5-portrait-ai', '/dialogue/villain%20dialogue.png')
@@ -25,25 +31,21 @@ export default class Scene5Level extends Phaser.Scene {
     }
   }
   create() {
-    this.phase = 'intro'; this.view = this.add.container(); this.projectiles = []; this.thrownObjects = []
+    this.phase = 'intro'; this.view = this.add.container().setDepth(1000); this.projectiles = []; this.thrownObjects = []
     this.makeAnimations(); createElementEffectAnimations(this, 'ice'); this.fitCamera(); this.scale.on('resize', this.fitCamera, this)
     this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,ENTER,ESC')
-    this.input.keyboard.on('keydown-ENTER', () => this.advanceDialogue())
-    this.input.keyboard.on('keydown-ESC', () => this.exitLevel())
+    initAbilityMenu(this, 5, 'ice')
+    this.input.keyboard.on('keydown-ENTER', event => { if (!event.repeat) this.advanceDialogue() })
+    this.input.keyboard.on('keydown-ESC', () => { if (this.phase === 'power-canvas') this.cancelPowerCanvas(); else this.exitLevel() })
     this.events.once('shutdown', () => {
       this.scale.off('resize', this.fitCamera, this)
       this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1
     })
     if (this.levelData?.skipIntroToBattle) this.beginBattle()
     else this.showDialogue('AI-PT', 'Time for my telekinesis power.', () =>
-      showBlurredMessage(this, 'Survive the barrage of objects thrown at you until AI-PT runs out of compute', { onContinue: () => this.beginBattle() }))
-    this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
+      showBlurredMessage(this, 'Survive the barrage of objects thrown at you until AI-PT runs out of compute', { onContinue: () => this.beginBattle() }), false)
   }
-  fitCamera() {
-    const zoom = Math.min(this.scale.width / W, this.scale.height / H)
-    this.cameras.main.setViewport((this.scale.width - W * zoom) / 2, (this.scale.height - H * zoom) / 2, W * zoom, H * zoom)
-      .setZoom(zoom).centerOn(W / 2, H / 2).setBackgroundColor('#1e1e1e')
-  }
+  fitCamera() { fitSceneCamera(this, W, H, '#1e1e1e') }
   makeAnimations() {
     for (const [key, , size, rows] of SHEETS) {
       if (this.anims.exists(key)) continue
@@ -78,14 +80,14 @@ export default class Scene5Level extends Phaser.Scene {
       this.view.add(image)
     })
   }
-  showDialogue(speaker, message, next) {
+  showDialogue(speaker, message, next, showPortrait = true) {
     this.clearView(); this.phase = 'dialogue'; this.nextDialogue = next; this.drawPlacedScene()
     const shade = createDialogueShade(this, W, H)
-    const portrait = createDialoguePortrait(this, speaker === 'Antonio' ? 's5-portrait-mc' : 's5-portrait-ai', H)
+    const portrait = showPortrait ? createDialoguePortrait(this, speaker === 'Antonio' ? 's5-portrait-mc' : 's5-portrait-ai', H) : null
     const name = this.label(270, H - 166, speaker, 21).setShadow(0, 2, '#000000', 5).setDepth(52)
     const text = this.label(270, H - 119, message, 18).setWordWrapWidth(770).setShadow(0, 2, '#000000', 5).setDepth(52)
     const enter = createDialogueContinue(this, 925, H - 53, () => this.advanceDialogue())
-    this.view.add([shade, portrait, name, text, enter])
+    this.view.add([shade, portrait, name, text, enter].filter(Boolean))
   }
   advanceDialogue() { if (this.phase === 'dialogue') { const next = this.nextDialogue; this.nextDialogue = null; next?.() } }
   beginBattle() {
@@ -128,9 +130,7 @@ export default class Scene5Level extends Phaser.Scene {
     const first = [...this.platforms].sort((a, b) => a.left - b.left)[0]
     this.player = this.actor(first.left + 34, 's5-mc-idle', first)
     createCombatHud(this, { showAi: false })
-    this.hud = this.label(22, 90, 'DODGE THE OBJECTS', 18).setBackgroundColor('#252525').setPadding(8).setDepth(20)
-    this.objectCounter = this.label(W - 22, 90, '', 18).setOrigin(1, 0).setBackgroundColor('#252525').setPadding(8).setDepth(20)
-    this.controls = this.label(22, H - 40, 'Move · jump · dash · K parry · J attack / hold for full-power combo · Dodge 15 objects', 15).setBackgroundColor('#252525').setPadding(6).setDepth(20)
+    this.objectCounter = this.label(W - 22, 90, '', 18).setOrigin(1, 0).setDepth(80)
     this.updateHud()
   }
   actor(x, animation, platform) {
@@ -153,13 +153,12 @@ export default class Scene5Level extends Phaser.Scene {
     this.game.canvas.style.filter = 'grayscale(1)'
     this.canvasShade = this.add.rectangle(0, 0, W, H, 0x000000, 0.5).setDepth(35)
     this.canvasInk = this.add.graphics().setDepth(36)
-    this.canvasTip = this.label(W / 2, 22, 'PAUSED · DRAW AN ICE TRACE · RELEASE C', 17).setOrigin(0.5).setDepth(37)
   }
   finishCanvas() {
     if (this.phase !== 'canvas') return
     const stroke = this.iceStroke || []
     this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1
-    this.canvasShade?.destroy(); this.canvasTip?.destroy(); this.phase = 'battle'
+    this.canvasShade?.destroy(); this.phase = 'battle'
     this.canvasInk.clear(); this.iceStroke = null; this.canvasReady = this.time.now + 1400
     if (stroke.length) {
       const end = stroke.at(-1)
@@ -197,15 +196,13 @@ export default class Scene5Level extends Phaser.Scene {
         duration: Phaser.Math.Between(1500, 2400), delay: Phaser.Math.Between(0, 700), onComplete: () => flake.destroy() })
     }
   }
-  animate(actor, key, duration = 0) {
-    actor.sprite.setOrigin(0.5, 218 / 256).play(key, true).setDisplaySize(145, 145)
-    if (duration) actor.locked = this.time.now + duration
-  }
+  animate(actor, key, duration = 0) { animateActor(this, actor, key, duration, 145) }
   updateHud() {
-    this.objectCounter?.setText(`OBJECTS  ${this.objectsThrown || 0}/${this.objectGoal || 15}`)
+    this.objectCounter?.setText('OBJECTS REMAINING  ' + Math.max(0, (this.objectGoal || 15) - (this.objectsThrown || 0) + (this.projectiles?.length || 0)))
     updateCombatHud(this)
   }
   attackObject(charged) {
+    playElementEffect(this, this.activeAbility, charged ? 'draw' : 'attack', this.player.x + this.player.face * 60, this.player.y - 70, { lifespan: 700, flipX: this.player.face < 0 })
     this.attackReady = this.time.now + (charged ? 1100 : 450)
     this.animate(this.player, 's5-mc-attack', 350)
     const reach = charged ? 350 : 230
@@ -236,6 +233,7 @@ export default class Scene5Level extends Phaser.Scene {
     return true
   }
   update(_time, delta) {
+    if (updateLevelExit(this, delta)) return
     if (this.phase !== 'battle') return
     const now = this.time.now, dt = Math.min(delta / 1000, 0.033), p = this.player
     const just = key => Phaser.Input.Keyboard.JustDown(key)
@@ -300,7 +298,7 @@ export default class Scene5Level extends Phaser.Scene {
   }
   damagePlayer(amount) {
     if (this.time.now < this.hurtUntil || this.phase !== 'battle') return
-    this.hp = Math.max(0, this.hp - amount)
+    this.hp = remainingHealth(this.hp, amount > 0 ? 20 : 0)
     this.hurtUntil = this.time.now + 850
     this.floatText(this.player.x, this.player.y - 110, `-${amount} HP`, '#ff9999')
     this.updateHud()
@@ -318,8 +316,7 @@ export default class Scene5Level extends Phaser.Scene {
     this.showDialogue('AI-PT', 'How foolish, human. You really think you defeated me?', () =>
       this.showDialogue('AI-PT', 'I escaped after the first level itself. It was my clone AI-mini you were fighting.', () =>
         this.showDialogue('AI-PT', 'I couldn’t have survived this long without it.', () => {
-          if (this.registry.get('story-flow')) this.scene.start('BattleScene6', { autoStartLevel: true })
-          else this.exitLevel()
+          prepareLevelExit(this, 'BattleScene6')
         })))
   }
   resetProjectile(projectile) {

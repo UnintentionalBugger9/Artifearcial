@@ -2,8 +2,8 @@ export function getMarkedGroundAreas(levelData, width, height, preserveAspect = 
   const source = levelData?.groundAreas || []
   if (!source.length) return []
   const layout = preserveAspect ? getEditorLayoutTransform(levelData, width, height) : null
-  const scaleX = layout?.scale ?? width / levelData.width
-  const scaleY = layout?.scale ?? height / levelData.height
+  const scaleX = layout?.scaleX ?? width / levelData.width
+  const scaleY = layout?.scaleY ?? height / levelData.height
   const offsetX = layout?.offsetX ?? 0
   const offsetY = layout?.offsetY ?? 0
   return source.map(mark => ({
@@ -16,21 +16,21 @@ export function getMarkedGroundAreas(levelData, width, height, preserveAspect = 
 }
 
 export function getEditorLayoutTransform(levelData, width, height) {
-  const scale = Math.min(width / levelData.width, height / levelData.height)
   return {
-    scale,
-    offsetX: (width - levelData.width * scale) / 2,
-    offsetY: (height - levelData.height * scale) / 2,
+    scaleX: width / levelData.width,
+    scaleY: height / levelData.height,
+    offsetX: 0,
+    offsetY: 0,
   }
 }
 
 export function mapEditorImage(item, levelData, width, height) {
   const layout = getEditorLayoutTransform(levelData, width, height)
   return {
-    x: item.x * layout.scale + layout.offsetX,
-    y: item.y * layout.scale + layout.offsetY,
-    scaleX: item.scaleX * layout.scale,
-    scaleY: item.scaleY * layout.scale,
+    x: item.x * layout.scaleX + layout.offsetX,
+    y: item.y * layout.scaleY + layout.offsetY,
+    scaleX: item.scaleX * layout.scaleX,
+    scaleY: item.scaleY * layout.scaleY,
   }
 }
 

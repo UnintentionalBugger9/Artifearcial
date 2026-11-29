@@ -1,5 +1,6 @@
+import { installPowerCanvas } from './powerCanvas.js'
 import Phaser from 'phaser'
-import { playElementEffect } from './sceneEffects.js'
+import { createElementEffectAnimations, preloadElementEffects, playElementEffect } from './sceneEffects.js'
 
 const POWERS = [
   { id: 'wind', label: 'Wind Gem', color: 0xd6d9df, attack: 'Wind elemental attacks' },
@@ -26,6 +27,7 @@ const POSITIONS = [
 const PATHS = Object.fromEntries(POWERS.map(power => [power.id, `/ui/abilities/${power.id}.png`]))
 
 export function preloadAbilityMenu(scene) {
+  for (const power of ['wind', 'fire', 'water', 'earth', 'ice', 'lightning']) preloadElementEffects(scene, power)
   for (const [power, path] of Object.entries(PATHS)) {
     const key = `ability-gem-${power}`
     if (!scene.textures.exists(key)) scene.load.image(key, path)
@@ -33,7 +35,9 @@ export function preloadAbilityMenu(scene) {
 }
 
 export function initAbilityMenu(scene, sceneNumber, defaultPower) {
-  scene.unlockedAbilities = scene.registry.get('lightning-sacrifice') && sceneNumber >= 3
+  for (const power of ['wind', 'fire', 'water', 'earth', 'ice', 'lightning']) createElementEffectAnimations(scene, power)
+  installPowerCanvas(scene)
+  scene.unlockedAbilities = scene.registry.get('replay-unlocked') ? POWERS.map(p => p.id) : scene.registry.get('lightning-sacrifice') && sceneNumber >= 3
     ? ['wind', 'lightning']
     : PROGRESSION[sceneNumber] || ['wind']
   const savedPower = scene.registry.get('active-ability')
@@ -77,6 +81,7 @@ function openAbilityMenu(scene) {
   scene.abilityMenuOpen = true
   scene.phaseBeforeAbilityMenu = scene.phase
   scene.phase = 'ability-menu'
+  scene.time.timeScale = 0; scene.tweens.timeScale = 0
   blurGameplay(scene)
   scene.abilityMenuObjects = []
   const add = object => { scene.abilityMenuObjects.push(object); return object }
@@ -149,6 +154,7 @@ function selectAbility(scene, power) {
 function closeAbilityMenu(scene) {
   if (!scene.abilityMenuOpen) return
   scene.abilityMenuOpen = false
+  scene.time.timeScale = 1; scene.tweens.timeScale = 1
   for (const object of scene.abilityMenuObjects || []) object.destroy()
   scene.abilityMenuObjects = []
   clearGameplayBlur(scene)
@@ -160,12 +166,12 @@ export function performPowerAttack(scene, power, charged = false) {
   const player = scene.player, ai = scene.ai
   if (!player || !ai || scene.phase !== 'battle') return
   const styles = {
-    wind: { color: 0x94e5ff, stroke: 0xe7fbff, damage: 12, chargedDamage: 24, label: 'WIND' },
-    fire: { color: 0xff761f, stroke: 0xffcd70, damage: 14, chargedDamage: 30, label: 'FIRE' },
-    water: { color: 0x32bde8, stroke: 0xc0f8ff, damage: 13, chargedDamage: 28, label: 'WATER' },
-    lightning: { color: 0xffdc58, stroke: 0xfff5bd, damage: 17, chargedDamage: 32, label: 'LIGHTNING' },
-    ice: { color: 0x8bdcff, stroke: 0xe1faff, damage: 15, chargedDamage: 30, label: 'ICE' },
-    earth: { color: 0x86603e, stroke: 0xc9a477, damage: 17, chargedDamage: 35, label: 'EARTH' },
+    wind: { color: 0x94e5ff, stroke: 0xe7fbff, label: 'WIND' },
+    fire: { color: 0xff761f, stroke: 0xffcd70, label: 'FIRE' },
+    water: { color: 0x32bde8, stroke: 0xc0f8ff, label: 'WATER' },
+    lightning: { color: 0xffdc58, stroke: 0xfff5bd, label: 'LIGHTNING' },
+    ice: { color: 0x8bdcff, stroke: 0xe1faff, label: 'ICE' },
+    earth: { color: 0x86603e, stroke: 0xc9a477, label: 'EARTH' },
   }
   const style = styles[power]
   if (!style) return
@@ -180,13 +186,12 @@ export function performPowerAttack(scene, power, charged = false) {
   if (scene.anims.exists(attackKey)) scene.animate?.(player, attackKey, charged ? 600 : 350)
 
   const reach = charged ? 330 : 440
-  const projectile = scene.elementEffects?.[power]?.attack
-    ? playElementEffect(scene, power, 'attack', player.x + player.face * 38, player.y - 75, {
+  const effect = charged ? (scene.elementEffects?.[power]?.ult ? 'ult' : 'draw') : 'attack'
+  const projectile = playElementEffect(scene, power, effect, player.x + player.face * 38, player.y - 75, {
       width: charged ? 120 : undefined, height: charged ? 85 : undefined, depth: 35, flipX: player.face < 0, lifespan: 1500,
-    })
-    : charged
+    }) || (charged
       ? scene.add.rectangle(player.x + player.face * 80, player.y - 65, 92, 104, style.color, 0.94).setStrokeStyle(5, style.stroke)
-      : scene.add.circle(player.x + player.face * 30, player.y - 80, 17, style.color).setStrokeStyle(3, style.stroke)
+      : scene.add.circle(player.x + player.face * 30, player.y - 80, 17, style.color).setStrokeStyle(3, style.stroke))
   projectile?.setDepth(35)
   const duration = charged ? 620 : 520
   scene.tweens.add({
@@ -194,15 +199,15 @@ export function performPowerAttack(scene, power, charged = false) {
     scaleX: charged ? 1.5 : 1, alpha: 0.35, duration, ease: 'Sine.easeIn',
     onComplete: () => {
       projectile.destroy()
-      if (scene.phase !== 'battle') return
+      if (scene.phase !== 'battle' || Math.abs(projectile.x - ai.x) > 130 || Math.abs(projectile.y - ai.y + 70) > 150) return
       if (scene.scene.key === 'Scene6Level' && scene.parryAI) {
         const reflected = { owner: 'player', kind: charged ? 'wall' : 'mudball', vx: player.face * reach, vy: 0, sprite: scene.add.circle(ai.x, ai.y - 60, 10, style.color).setDepth(35) }
         if (scene.parryAI(reflected)) { reflected.sprite.destroy(); return }
         reflected.sprite.destroy()
       }
-      if (typeof scene.damageAI === 'function') scene.damageAI(charged ? style.chargedDamage : style.damage)
-      else if (scene.damageActor && scene.ai) scene.damageActor(scene.ai, charged ? style.chargedDamage : style.damage, `${style.label} HIT`)
-      else if (typeof scene.onPowerHit === 'function') scene.onPowerHit(charged ? style.chargedDamage : style.damage, power)
+      if (typeof scene.damageAI === 'function') scene.damageAI(1, undefined, power)
+      else if (scene.damageActor && scene.ai) scene.damageActor(scene.ai, 1, undefined, power)
+      else if (typeof scene.onPowerHit === 'function') scene.onPowerHit(1, power)
     },
   })
   scene.floatText?.(player.x + player.face * 75, player.y - 125, charged ? `${style.label} BURST` : style.label, '#ffffff')

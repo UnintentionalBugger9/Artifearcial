@@ -26,6 +26,8 @@ export default class CutsceneStart extends Phaser.Scene {
     this.typingEvent = null
   }
 
+  init() { this.step = 0 }
+
   preload() {
     this.load.image('frustrated', '/cutsceneStart/guy%20frustrated.png')
     this.load.image('slop', '/cutsceneStart/slop%20sight.png')

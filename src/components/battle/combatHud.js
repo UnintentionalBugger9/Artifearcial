@@ -16,8 +16,8 @@ export function createCombatHud(scene, { showAi = true } = {}) {
 export function updateCombatHud(scene) {
   const playerHealth = Math.max(0, Math.min(100, scene.playerHp ?? scene.hp ?? 100))
   const aiHealth = Math.max(0, Math.min(100, scene.aiHp ?? 100))
-  scene.combatHealthPlayer?.setFrame(Math.min(4, Math.floor((100 - playerHealth) / 20)))
-  scene.combatHealthAi?.setFrame(Math.min(4, Math.floor((100 - aiHealth) / 20)))
+  scene.combatHealthPlayer?.setFrame(Math.min(4, Math.floor((100 - playerHealth + 1e-6) / 20)))
+  scene.combatHealthAi?.setFrame(Math.min(4, Math.floor((100 - aiHealth + 1e-6) / 20)))
   scene.combatPowerBar?.setFrame(Math.min(5, Math.ceil((100 - (scene.combatPower || 0)) / 20)))
 }
 

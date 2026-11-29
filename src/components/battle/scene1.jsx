@@ -1,7 +1,10 @@
+import { openEngravings } from './engravings.js'
 import { createBattleScene } from './battleScene.js'
 
 export default createBattleScene('BattleScene1', '/scenes/scene1/wind%20bg.png', {
   create(scene) {
+    scene.add.text(365, 110, 'ENGRAVE AI OUTPUT', { fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '16px', color: '#fff', backgroundColor: '#5434bb', padding: 10 })
+      .setDepth(1100).setInteractive({ useHandCursor: true }).on('pointerdown', () => openEngravings(scene))
     scene.startLevelButton = scene.add.text(210, 110, 'START LEVEL', {
       fontFamily: 'Bricolage Grotesque, sans-serif', fontSize: '16px', color: '#ffffff',
       backgroundColor: '#5434bb', padding: 10,
