@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
-import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
+import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade, showBlurredMessage } from './dialogueFx.js'
 import { getMarkedGroundAreas, setActorFeetOrigin } from './groundAreas.js'
 
 const W = 1100, H = 620
@@ -34,7 +34,9 @@ export default class Scene5Level extends Phaser.Scene {
       this.scale.off('resize', this.fitCamera, this)
       this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1
     })
-    this.showDialogue('AI-PT', 'Let us see how well you handle what I throw at you.', () => this.beginBattle())
+    if (this.levelData?.skipIntroToBattle) this.beginBattle()
+    else this.showDialogue('AI-PT', 'Time for my telekinesis power.', () =>
+      showBlurredMessage(this, 'Survive the barrage of objects thrown at you until AI-PT runs out of compute', { onContinue: () => this.beginBattle() }))
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
@@ -304,13 +306,21 @@ export default class Scene5Level extends Phaser.Scene {
     this.updateHud()
     if (this.hp === 0) {
       this.phase = 'failed'
-      this.showDialogue('Antonio', 'I ran out of HP. Try again?', () => this.scene.restart(this.levelData))
+      showBlurredMessage(this, 'Who put magic in this thing’s training data', {
+        onRetry: () => this.scene.restart({ ...this.levelData, skipIntroToBattle: true }),
+        onQuit: () => this.scene.start('StartScene'),
+      })
     }
   }
   winDodge() {
     if (this.phase !== 'battle') return
     this.phase = 'complete'
-    this.showDialogue('Antonio', 'I dodged all 15 objects!', () => this.exitLevel())
+    this.showDialogue('AI-PT', 'How foolish, human. You really think you defeated me?', () =>
+      this.showDialogue('AI-PT', 'I escaped after the first level itself. It was my clone AI-mini you were fighting.', () =>
+        this.showDialogue('AI-PT', 'I couldn’t have survived this long without it.', () => {
+          if (this.registry.get('story-flow')) this.scene.start('BattleScene6', { autoStartLevel: true })
+          else this.exitLevel()
+        })))
   }
   resetProjectile(projectile) {
     if (projectile.returning) return
@@ -321,9 +331,6 @@ export default class Scene5Level extends Phaser.Scene {
       if (this.phase === 'battle' && this.objectsThrown < this.objectGoal) this.nextObjectAt = this.time.now + 900
     } })
   }
-  floatText(x, y, message, color = '#fff') {
-    const text = this.label(x, y, message, 17, color).setOrigin(0.5).setDepth(30)
-    this.tweens.add({ targets: text, y: y - 38, alpha: 0, duration: 850, onComplete: () => text.destroy() })
-  }
+  floatText() { return null }
   exitLevel() { this.scene.wake('BattleScene5'); this.scene.stop() }
 }

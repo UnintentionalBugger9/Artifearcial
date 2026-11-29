@@ -22,5 +22,6 @@ export default createBattleScene('BattleScene2', '/scenes/scene2/fire%20bg.png',
       scene.scene.sleep()
       scene.events.once('wake', () => scene.bindImageDrop())
     })
+    if (scene.entryData?.autoStartLevel) scene.time.delayedCall(0, () => scene.startLevelButton.emit('pointerdown'))
   },
 })

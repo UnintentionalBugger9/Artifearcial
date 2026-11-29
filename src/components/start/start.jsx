@@ -61,10 +61,14 @@ export default class StartScene extends Phaser.Scene {
       hitArea.on('pointerdown', () => {
         if (label === 'Start') {
           this.registry.set('lightning-sacrifice', false)
-          this.scene.start('CutsceneStart')
+          this.registry.set('story-flow', false)
+          this.scene.launch('CutsceneStart')
+          this.scene.sleep()
         } else if (label === 'End Scene') {
+          this.registry.set('story-flow', false)
           this.startEndingSequence()
         } else if (label.startsWith('Scene ')) {
+          this.registry.set('story-flow', false)
           if (Number(label.slice(-1)) <= 4) this.registry.set('lightning-sacrifice', false)
           this.scene.start(`BattleScene${label.slice(-1)}`)
         } else {

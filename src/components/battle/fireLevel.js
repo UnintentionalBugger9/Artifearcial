@@ -2,9 +2,10 @@ import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
-import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
+import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade, showBlurredMessage } from './dialogueFx.js'
 import { getMarkedGroundAreas, mapEditorImage, setActorFeetOrigin } from './groundAreas.js'
 import { addSceneMarginBackdrop, fitSceneCamera } from './sceneViewport.js'
+import { createPPrompt } from './portalChoice.js'
 
 const W = 1100, H = 620
 const FONT = 'Bricolage Grotesque, sans-serif'
@@ -48,7 +49,10 @@ export default class FireLevel extends Phaser.Scene {
       this.scale.off('resize', this.fitCamera, this)
       this.game.canvas.style.filter = ''
     })
-    this.showDialogue('AI-PT', 'Trying to fight you really overheated me. The canvas I created is engulfed in fire, and I did not expect you to come after me!', () => this.beginBattle())
+    if (this.levelData?.skipIntroToBattle) this.beginBattle()
+    else this.showDialogue('AI-PT', 'Fighting you really took a lot of power and overheated me.', () =>
+      this.showDialogue('AI-PT', 'As a result, this world of mine has been engulfed in fire.', () =>
+        this.showDialogue('AI-PT', 'Worry not. This shall be the end of you, pitiful human.', () => this.beginBattle())))
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
@@ -135,11 +139,7 @@ export default class FireLevel extends Phaser.Scene {
     createCombatHud(this)
     this.hud = this.label(22, 90, '', 17).setBackgroundColor('#241a17').setPadding(8).setDepth(20)
     this.controls = this.label(22, H - 55, 'A/D or ←/→ move · Space jump · Shift dash · K parry · J fireball / hold to erupt\nHold C and draw to create lava plumes · P near barrel: interact', 15).setBackgroundColor('#241a17').setPadding(6).setDepth(20)
-    this.prompt = this.label(0, 0, 'P', 18).setOrigin(0.5).setBackgroundColor('#f7b43b').setPadding(8).setDepth(22).setVisible(false)
-    this.prompt.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.useBarrel())
-    this.popup = this.add.text(W / 2, H * 0.28, 'Do you really think only humans can prank?', {
-      fontFamily: FONT, fontSize: '24px', color: '#fff', backgroundColor: '#201a18', padding: 16,
-    }).setOrigin(0.5).setDepth(30).setVisible(false)
+    this.prompt = createPPrompt(this, () => this.useBarrel())
     this.canvasInk = this.add.graphics().setDepth(31)
     this.updateHud()
   }
@@ -189,8 +189,10 @@ export default class FireLevel extends Phaser.Scene {
   }
   useBarrel() {
     if (this.phase !== 'battle' || !this.nearBarrel) return
-    this.popup.setVisible(true)
-    this.time.delayedCall(2600, () => this.popup?.setVisible(false))
+    this.phase = 'prank-popup'
+    showBlurredMessage(this, 'AI-PT seems to have pranked you by giving you an object with no reward', {
+      onContinue: () => { this.phase = 'battle' },
+    })
   }
   updateHud() {
     if (this.hud) this.hud.setText(`POWER ${this.activeAbility.toUpperCase()} · Fire ${this.time.now >= this.fireReady ? 'ready' : 'cooling'} · Canvas ${this.time.now >= this.windReady ? 'ready' : 'cooling'}`)
@@ -201,12 +203,15 @@ export default class FireLevel extends Phaser.Scene {
     this.aiHp = Math.max(0, this.aiHp - amount)
     updateCombatHud(this)
     this.floatText(this.ai.x, this.ai.y - 110, `-${amount}`)
-    if (!this.aiHp) this.showDialogue('AI-PT', 'I need to cool down before my system melts!', () => this.exitLevel())
+    if (!this.aiHp) this.showDialogue('AI-PT', 'No, I need to cool down fast. This is too overwhelming for my GPU.', () => {
+      this.phase = 'escape'
+      this.tweens.add({ targets: this.ai.sprite, x: W + 150, alpha: 0, duration: 1200, onComplete: () => {
+        if (this.registry.get('story-flow')) this.scene.start('BattleScene3', { autoStartLevel: true })
+        else this.exitLevel()
+      } })
+    })
   }
-  floatText(x, y, message) {
-    const text = this.label(x, y, message, 20, '#ffd27a').setOrigin(0.5).setDepth(25)
-    this.tweens.add({ targets: text, y: y - 42, alpha: 0, duration: 850, onComplete: () => text.destroy() })
-  }
+  floatText() { return null }
   fireAttack(charged) {
     if (this.activeAbility !== 'fire') { performPowerAttack(this, this.activeAbility, charged); return }
     this.fireReady = this.time.now + (charged ? 1100 : 450); this.animate(this.player, 'mc-attack', 350)
@@ -233,7 +238,13 @@ export default class FireLevel extends Phaser.Scene {
     this.hp = Math.max(0, this.hp - amount)
     this.hurtUntil = this.time.now + 850
     updateCombatHud(this)
-    if (!this.hp) this.showDialogue('Antonio', 'I ran out of health. Try again?', () => this.scene.restart(this.levelData))
+    if (!this.hp) {
+      this.phase = 'failed'
+      showBlurredMessage(this, 'AI couldn’t handle so much heat, but neither could you', {
+        onRetry: () => this.scene.restart({ ...this.levelData, skipIntroToBattle: true }),
+        onQuit: () => this.scene.start('StartScene'),
+      })
+    }
   }
   integrate(actor, dt) {
     const previousY = actor.y; actor.vy += 1200 * dt; actor.x = Phaser.Math.Clamp(actor.x + actor.vx * dt, 10, W - 10); actor.y += actor.vy * dt; actor.grounded = false

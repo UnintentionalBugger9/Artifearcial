@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
-import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
+import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade, showBlurredMessage } from './dialogueFx.js'
 import { getMarkedGroundAreas, mapEditorImage, setActorFeetOrigin } from './groundAreas.js'
 import { addSceneMarginBackdrop, fitSceneCamera } from './sceneViewport.js'
 import { createPPrompt, showPortalChoice } from './portalChoice.js'
@@ -51,8 +51,9 @@ export default class WaterLevel extends Phaser.Scene {
       this.scale.off('resize', this.fitCamera, this)
       this.game.canvas.style.filter = ''
     })
-    if (this.fromScene4) this.beginBattle()
-    else this.showDialogue('AI-PT', 'Trying to fight you really overheated me. I need to cool down, and this pond should do it.', () => this.beginBattle())
+    if (this.levelData?.skipIntroToBattle || this.fromScene4) this.beginBattle()
+    else this.showDialogue('AI-PT', 'You can’t do this to me. I will go back to my original temperature once I absorb this water.', () =>
+      showBlurredMessage(this, 'Absorb more water than AI-PT and prevent it from cooling', { onContinue: () => this.beginBattle() }))
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
@@ -287,10 +288,8 @@ export default class WaterLevel extends Phaser.Scene {
         this.consumeLayer(who)
       }
     }
-  }  floatText(x, y, message, color = '#ffffff') {
-    const label = this.label(x, y, message, 18, color).setOrigin(0.5).setDepth(40)
-    this.tweens.add({ targets: label, y: y - 42, alpha: 0, duration: 900, onComplete: () => label.destroy() })
   }
+  floatText() { return null }
   pointerPoint(pointer) { return this.cameras.main.getWorldPoint(pointer.x, pointer.y) }
   pointerDown(pointer) { if (this.phase === 'canvas' && this.keys.C.isDown) this.stroke = [this.pointerPoint(pointer)] }
   pointerMove(pointer) {
@@ -439,7 +438,7 @@ export default class WaterLevel extends Phaser.Scene {
     return true
   }
   useBoxPortal() {
-    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4) return
+    if (this.phase !== 'battle' || !this.boxLanded || !this.lbox || !this.player || this.fromScene4 || this.registry.get('story-flow')) return
     if (Phaser.Math.Distance.Between(this.player.x, this.player.y - 65, this.lbox.x, this.lbox.y) > 120) return
     showPortalChoice(this, 'Enter portal?', '', () => {
       this.registry.set('lightning-sacrifice', false)
@@ -484,15 +483,21 @@ export default class WaterLevel extends Phaser.Scene {
   winLevel() {
     if (this.phase !== 'battle') return
     this.phase = 'ending'
-    this.showDialogue('AI-PT', 'I need to escape and cool down somewhere else!', () => {
+    this.showDialogue('AI-PT', 'Come on, kid. What do they feed you on Earth?', () => {
       this.clearView(); this.phase = 'escape'
-      this.tweens.add({ targets: this.ai.sprite, x: W + 150, duration: 1300, onComplete: () => this.showDialogue('Antonio', 'AI-PT escaped toward the ice level.', () => this.exitLevel()) })
+      this.tweens.add({ targets: this.ai.sprite, x: W + 150, alpha: 0, duration: 1300, onComplete: () => {
+        if (this.registry.get('story-flow')) this.scene.start('BattleScene5', { autoStartLevel: true })
+        else this.exitLevel()
+      } })
     })
   }
   failLevel() {
     if (this.phase !== 'battle') return
     this.phase = 'failed'
-    this.showDialogue('AI-PT', 'I cooled down before you could stop me.', () => this.scene.restart(this.levelData))
+    showBlurredMessage(this, 'For a moment there AI was cooler than you. Let that sink in', {
+      onRetry: () => this.scene.restart({ ...this.levelData, skipIntroToBattle: true }),
+      onQuit: () => this.scene.start('StartScene'),
+    })
   }
   update(_time, delta) {
     if (this.phase !== 'battle') return
@@ -591,7 +596,7 @@ export default class WaterLevel extends Phaser.Scene {
     this.absorbPrompt.setVisible(this.nearTub(p))
     this.absorbPrompt.setText(this.canAbsorb(p, ai) ? 'E  ABSORB' : 'SLOW AI-PT FIRST')
     this.absorbPrompt.setPosition(this.tub.x, this.tub.y - this.tub.displayHeight / 2 - 24)
-    const nearBox = !this.fromScene4 && this.boxLanded && this.lbox && Phaser.Math.Distance.Between(p.x, p.y - 65, this.lbox.x, this.lbox.y) < 120
+    const nearBox = !this.fromScene4 && !this.registry.get('story-flow') && this.boxLanded && this.lbox && Phaser.Math.Distance.Between(p.x, p.y - 65, this.lbox.x, this.lbox.y) < 120
     this.boxPrompt.setVisible(Boolean(nearBox))
     if (nearBox) this.boxPrompt.setPosition(this.lbox.x, this.lbox.y - this.lbox.displayHeight / 2 - 28)
     if (this.fromScene4 && move > 0 && p.x >= W - 35) this.enterNextScene()

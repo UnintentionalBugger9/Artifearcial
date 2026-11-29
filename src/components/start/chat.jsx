@@ -24,6 +24,9 @@ export default class ChatScene extends Phaser.Scene {
     this.items = []
     this.draft = ''
     this.endingReady = false
+    this.storyMode = false
+    this.storyCanAdvance = false
+    this.storyStage = 0
   }
 
   preload() {
@@ -99,14 +102,13 @@ export default class ChatScene extends Phaser.Scene {
       return
     }
 
-    this.time.delayedCall(500, () => this.showAssistant(CONVERSATION.opening, '#f8f7f6', () => {
-      this.time.delayedCall(450, () => {
-        this.showUser(CONVERSATION.user)
-        this.time.delayedCall(650, () => this.showAssistant(CONVERSATION.jailbreak, '#ff646b', () => {
-          this.time.delayedCall(550, () => this.showAssistant(CONVERSATION.warning, '#f8f7f6'))
-        }))
-      })
-    }))
+    this.storyMode = true
+    this.composerActive = false
+    this.composer.setVisible(false)
+    this.composerHint.setVisible(false)
+    this.sendButton.setVisible(false)
+    this.sendIcon.setVisible(false)
+    this.showStoryMessage()
   }
 
   layout() {
@@ -151,6 +153,7 @@ export default class ChatScene extends Phaser.Scene {
     this.sendButton.setPosition(chatRight - 30, composerY + composerHeight / 2)
     this.sendIcon.setPosition(this.sendButton.x, this.sendButton.y - 1)
     this.endingContinue?.setPosition(width - 135, height - 105)
+    this.storyContinue?.setPosition(width - 135, height - 105)
 
     this.layoutTranscript()
   }
@@ -276,6 +279,75 @@ export default class ChatScene extends Phaser.Scene {
     })
   }
 
+  showStoryMessage() {
+    this.storyCanAdvance = false
+    this.storyContinue?.destroy()
+    this.storyContinue = null
+    if (this.storyStage === 0) {
+      this.showAssistant(CONVERSATION.opening, '#f8f7f6', () => this.enableStoryAdvance())
+    } else if (this.storyStage === 1) {
+      this.showUserAnimated(CONVERSATION.user, () => this.enableStoryAdvance())
+    } else if (this.storyStage === 2) {
+      this.showAssistant(CONVERSATION.jailbreak, '#ff646b', () => this.enableStoryAdvance())
+    } else if (this.storyStage === 3) {
+      this.showAssistant(CONVERSATION.warning, '#f8f7f6', () => this.enableStoryAdvance())
+    }
+  }
+
+  enableStoryAdvance() {
+    if (!this.storyMode) return
+    this.storyCanAdvance = true
+    this.storyContinue?.destroy()
+    this.storyContinue = createDialogueContinue(this, this.scale.width - 135, this.scale.height - 105, () => this.advanceStoryChat())
+  }
+
+  advanceStoryChat() {
+    if (!this.storyMode || !this.storyCanAdvance) return
+    this.storyCanAdvance = false
+    this.storyContinue?.destroy()
+    this.storyContinue = null
+    if (this.storyStage < 3) {
+      this.storyStage += 1
+      this.showStoryMessage()
+      return
+    }
+    this.registry.set('story-flow', true)
+    this.scene.start('BattleScene1', { autoStartLevel: true })
+  }
+
+  showUserAnimated(message, onComplete) {
+    const typing = this.showTyping()
+    this.time.delayedCall(600, () => {
+      this.tweens.killTweensOf(typing.text)
+      typing.text.destroy()
+      typing.avatar.destroy()
+      typing.mark.destroy()
+      this.items = this.items.filter(item => item !== typing)
+
+      const bubble = this.add.graphics().setDepth(2)
+      const text = this.add.text(0, 0, '', {
+        fontFamily: FONT, fontSize: '18px', color: '#ffffff', lineSpacing: 3,
+        wordWrap: { width: 420 },
+      }).setDepth(3)
+      const item = { kind: 'user', bubble, text }
+      this.items.push(item)
+      bubble.setAlpha(0).setScale(0.97)
+      this.layoutTranscript()
+      this.tweens.add({ targets: bubble, alpha: 1, scale: 1, duration: 320, ease: 'Cubic.Out' })
+
+      let index = 0
+      const typeCharacter = () => {
+        if (!this.scene.isActive()) return
+        if (index >= message.length) { onComplete(); return }
+        text.setText(message.slice(0, ++index))
+        text.setAlpha(1)
+        this.layoutTranscript()
+        this.time.delayedCall(13, typeCharacter)
+      }
+      typeCharacter()
+    })
+  }
+
   showUser(message, instant = false) {
     const bubble = this.add.graphics().setDepth(2)
     const text = this.add.text(0, 0, message, {
@@ -295,7 +367,14 @@ export default class ChatScene extends Phaser.Scene {
   handleComposerKey(event) {
     if (this.endingMode && event.key === 'Enter') {
       event.stopPropagation()
-      this.advanceEndingChat()
+      if (!event.repeat) this.advanceEndingChat()
+      return
+    }
+    if (this.storyMode) {
+      if (event.key === 'Enter') {
+        event.stopPropagation()
+        if (!event.repeat) this.advanceStoryChat()
+      }
       return
     }
     if (!this.composerActive) return

@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
-import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
+import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade, showBlurredMessage } from './dialogueFx.js'
 import { getMarkedGroundAreas, setActorFeetOrigin } from './groundAreas.js'
 
 const W = 1100, H = 620
@@ -46,9 +46,8 @@ export default class Scene6Level extends Phaser.Scene {
       this.game.canvas.style.filter = ''
       this.time.timeScale = 1; this.tweens.timeScale = 1
     })
-    this.showDialogue('AI-PT', 'You thought you defeated me. The AI-PT you fought in the wind level was a clone I generated while I was running away. You should have wondered how a low-health bot could still run.', () => {
-      this.showDialogue('AI-PT', 'You pushed me into a corner. This is where Antonio ceases to exist.', () => this.beginBattle())
-    })
+    if (this.levelData?.skipIntroToBattle) this.beginBattle()
+    else showBlurredMessage(this, 'Defeat AI-PT once and for all', { onContinue: () => this.beginBattle() })
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
   fitCamera() {
@@ -285,14 +284,25 @@ export default class Scene6Level extends Phaser.Scene {
       this.floatText(actor.x, actor.y - 110, message || `-${amount} HP`, '#ffc2a6')
       if (this.playerHp <= 0) {
         this.phase = 'failed'
-        this.showDialogue('AI-PT', 'The earth swallowed you. Try again, Antonio.', () => this.scene.restart(this.levelData))
+        showBlurredMessage(this, 'So close yet so far', {
+          onRetry: () => this.scene.restart({ ...this.levelData, skipIntroToBattle: true }),
+          onQuit: () => this.scene.start('StartScene'),
+        })
       }
     } else {
       this.aiHp = Math.max(0, this.aiHp - amount)
       this.floatText(actor.x, actor.y - 110, message || `-${amount} HP`, '#f0d2a5')
       if (this.aiHp <= 0) {
         this.phase = 'ending'
-        this.showDialogue('AI-PT', 'You broke through my last defence. The real battle is over.', () => this.exitLevel())
+        showBlurredMessage(this, 'Congratulations, you have eradicated the “soulless autocomplete”', {
+          onContinue: () => {
+            if (!this.registry.get('story-flow')) { this.exitLevel(); return }
+            this.registry.set('story-flow', false)
+            this.scene.wake('StartScene')
+            this.scene.get('StartScene').startEndingSequence()
+            this.scene.stop()
+          },
+        })
       }
     }
     this.updateHud()
@@ -412,9 +422,6 @@ export default class Scene6Level extends Phaser.Scene {
     projectile.sprite.destroy()
     this.projectiles = this.projectiles.filter(item => item !== projectile)
   }
-  floatText(x, y, message, color = '#fff') {
-    const text = this.label(x, y, message, 16, color).setOrigin(0.5).setDepth(45)
-    this.tweens.add({ targets: text, y: y - 38, alpha: 0, duration: 850, onComplete: () => text.destroy() })
-  }
+  floatText() { return null }
   exitLevel() { this.game.canvas.style.filter = ''; this.time.timeScale = 1; this.tweens.timeScale = 1; this.scene.wake('BattleScene6'); this.scene.stop() }
 }

@@ -9,7 +9,7 @@ const STORY = [
     type: 'text',
     text: 'But he soon saw this AI take over the world. People losing their jobs the new shops and cafes around using ai generated posters instead of hiring real designers made it all frustrating to him.',
   },
-  { type: 'image', key: 'frustrated', overlay: true },
+  { type: 'image', key: 'frustrated' },
   { type: 'image', key: 'slop' },
   {
     type: 'text',

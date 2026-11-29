@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
-import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
+import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade, showBlurredMessage } from './dialogueFx.js'
 import { getMarkedGroundAreas, setActorFeetOrigin } from './groundAreas.js'
 
 const W = 1100, H = 620
@@ -56,7 +56,11 @@ export default class WindLevel extends Phaser.Scene {
       this.input.keyboard.removeAllListeners()
       if (this.textures.exists('wind-drawing')) this.textures.remove('wind-drawing')
     })
-    this.showDialogue('AI-PT', 'Welcome to the creative battle. A user has asked us to turn this wind ball into a drawing. You have 20 seconds. Draw with your cursor, then submit.', () => this.startDrawing())
+    if (this.levelData?.skipIntroToBattle) this.beginBattle()
+    else this.showDialogue('AI-PT', 'Welcome to my world. The battle for creativity shall commence here.', () =>
+      this.showDialogue('AI-PT', 'I have grabbed a recent prompt someone gave to AI-PT about creating a crayon style version of an image.', () =>
+        this.showDialogue('AI-PT', 'You and I will fulfill this request together. If you win, I erase myself, but if I win…', () =>
+          this.showDialogue('AI-PT', 'You will be erased.', () => this.startDrawing()))))
     this.button(1000, 18, 'EDITOR', () => this.exitLevel()).setDepth(100)
   }
 
@@ -119,6 +123,7 @@ export default class WindLevel extends Phaser.Scene {
     })
   }
   advanceDialogue() {
+    if (this.phase === 'replica') { this.startPostDrawingDialogue(); return }
     if (this.phase !== 'dialogue') return
     const next = this.nextDialogue; this.nextDialogue = null
     next?.()
@@ -277,12 +282,19 @@ export default class WindLevel extends Phaser.Scene {
       }
     } })
     const crown = this.drawCrown(835, 225, 0.68)
-    const next = this.button(820, 550, 'CONTINUE →', () => this.showDialogue('AI-PT', 'I may have overdone the request and produced an output that is not as good as yours. But if I defeat you, I will not have to eradicate myself.', () => this.beginBattle()))
+    const next = this.button(820, 550, 'ENTER  →', () => this.startPostDrawingDialogue())
     const windText = this.add.text(788, 215, 'wind', {
       fontFamily: 'cursive', fontSize: '42px', fontStyle: 'italic', color: '#d9bd72',
       shadow: { offsetX: 1, offsetY: 2, color: '#382b16', blur: 4, fill: true },
     }).setDepth(6)
     this.view.add([crown, this.drawCrown(725, 230, 0.52), this.drawCrown(952, 230, 0.5), windText, next])
+  }
+
+  startPostDrawingDialogue() {
+    if (this.phase !== 'replica') return
+    this.showDialogue('AI-PT', 'I may have overdone the request part.', () =>
+      this.showDialogue('AI-PT', 'Let’s see how creative you are when your life is in danger.', () =>
+        showBlurredMessage(this, 'Defeat AI-PT using your wind powers', { onContinue: () => this.beginBattle() })))
   }
 
   drawCrown(x, y, scale = 1) {
@@ -429,10 +441,7 @@ export default class WindLevel extends Phaser.Scene {
       this.aiRoutineUntil = now + 1000
     } else if (this.aiRoutineState === 'recover') this.teleportVillainBack()
   }
-  floatText(x, y, text, color = '#ffffff') {
-    const label = this.label(x, y, text, 22, color).setOrigin(0.5).setDepth(40)
-    this.tweens.add({ targets: label, y: y - 45, alpha: 0, duration: 900, onComplete: () => label.destroy() })
-  }
+  floatText() { return null }
   updateHUD() {
     this.hud.setText(`${this.attackHeld !== null ? 'CHARGING' : 'WIND'} · Dash ${this.time.now >= this.dashReady ? 'ready' : 'cooling'} · Parry ${this.time.now >= this.parryReady ? 'ready' : 'cooling'}`)
     updateCombatHud(this)
@@ -444,10 +453,11 @@ export default class WindLevel extends Phaser.Scene {
     this.floatText(this.ai.x, this.ai.y - 110, `-${amount}`, '#ffb9b9')
     if (this.aiHp === 0) {
       this.phase = 'ending'
-      this.showDialogue('AI-PT', 'I need to run away. I do not want to die!', () => {
+      this.showDialogue('AI-PT', 'NO I CANT DIE THIS EASILY I NEED TO RUN AWAY', () => {
         this.clearView(); this.phase = 'escape'
         this.tweens.add({ targets: this.ai.sprite, x: W + 150, duration: 1500, onComplete: () => {
-          this.showDialogue('Antonio', 'It is escaping. The wind battle is over… for now.', () => this.exitLevel())
+          if (this.registry.get('story-flow')) this.scene.start('BattleScene2', { autoStartLevel: true })
+          else this.exitLevel()
         } })
       })
     }
@@ -467,7 +477,13 @@ export default class WindLevel extends Phaser.Scene {
     updateCombatHud(this)
     this.animate(this.player, 'mc-damage', 450)
     this.floatText(this.player.x, this.player.y - 110, `-${amount}`, '#ff9999')
-    if (!this.hp) this.showDialogue('Antonio', 'I ran out of health. Try again?', () => this.scene.restart(this.levelData))
+    if (!this.hp) {
+      this.phase = 'failed'
+      showBlurredMessage(this, 'Who knew an AI had better creativity than you', {
+        onRetry: () => this.scene.restart({ ...this.levelData, skipIntroToBattle: true }),
+        onQuit: () => this.scene.start('StartScene'),
+      })
+    }
   }
   fireAttack(charged) {
     this.attackReady = this.time.now + (charged ? 1100 : 420)
