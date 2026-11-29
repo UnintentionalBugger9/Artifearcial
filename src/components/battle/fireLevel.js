@@ -26,10 +26,10 @@ export default class FireLevel extends Phaser.Scene {
     preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'fire')
-    this.load.image('fire-lava', '/scenes/scene2/lava%20%201.png')
-    this.load.image('fire-barrel', '/scenes/scene2/barrel%201.png')
-    this.load.image('portrait-mc', '/dialogue/mc%20dialogue.png')
-    this.load.image('portrait-ai', '/dialogue/villain%20dialogue.png')
+    if (!this.textures.exists('fire-lava')) this.load.image('fire-lava', '/scenes/scene2/lava%20%201.png')
+    if (!this.textures.exists('fire-barrel')) this.load.image('fire-barrel', '/scenes/scene2/barrel%201.png')
+    if (!this.textures.exists('portrait-mc')) this.load.image('portrait-mc', '/dialogue/mc%20dialogue.png')
+    if (!this.textures.exists('portrait-ai')) this.load.image('portrait-ai', '/dialogue/villain%20dialogue.png')
     for (const [key, path, size] of SHEETS) {
       if (!this.textures.exists(key)) this.load.spritesheet(key, `/animations/${encodeURI(path)}`, { frameWidth: size, frameHeight: size })
     }

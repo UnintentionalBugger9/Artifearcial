@@ -30,8 +30,8 @@ export default class ChatScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.svg('chat-search', '/chat-icons/search.svg', { width: 24, height: 24 })
-    this.load.svg('chat-bubble-icon', '/chat-icons/chat-bubble.svg', { width: 24, height: 24 })
+    if (!this.textures.exists('chat-search')) this.load.svg('chat-search', '/chat-icons/search.svg', { width: 24, height: 24 })
+    if (!this.textures.exists('chat-bubble-icon')) this.load.svg('chat-bubble-icon', '/chat-icons/chat-bubble.svg', { width: 24, height: 24 })
   }
 
   create() {

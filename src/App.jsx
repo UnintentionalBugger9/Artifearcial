@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import Phaser from 'phaser'
+import PreloadScene from './components/start/preload.jsx'
 import StartScene from './components/start/start.jsx'
 import CutsceneStart from './components/start/cutscene start/cutsceneStart.jsx'
 import ChatScene from './components/start/chat.jsx'
@@ -27,7 +28,8 @@ function App() {
       type: Phaser.AUTO,
       parent: gameHost.current,
       backgroundColor: '#111014',
-      scene: [StartScene, CutsceneStart, ChatScene, BattleScene1, BattleScene2, BattleScene3, BattleScene4, BattleScene5, BattleScene6, WindLevel, FireLevel, WaterLevel, Scene4Level, Scene5Level, Scene6Level],
+      audio: { noAudio: true },
+      scene: [PreloadScene, StartScene, CutsceneStart, ChatScene, BattleScene1, BattleScene2, BattleScene3, BattleScene4, BattleScene5, BattleScene6, WindLevel, FireLevel, WaterLevel, Scene4Level, Scene5Level, Scene6Level],
       scale: {
         mode: Phaser.Scale.RESIZE,
         width: window.innerWidth,

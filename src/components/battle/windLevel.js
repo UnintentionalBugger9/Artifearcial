@@ -26,9 +26,9 @@ export default class WindLevel extends Phaser.Scene {
     preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'wind')
-    this.load.image('wind-reference', '/scenes/scene1/wind%20image.jpg')
-    this.load.image('portrait-mc', '/dialogue/mc%20dialogue.png')
-    this.load.image('portrait-ai', '/dialogue/villain%20dialogue.png')
+    if (!this.textures.exists('wind-reference')) this.load.image('wind-reference', '/scenes/scene1/wind%20image.jpg')
+    if (!this.textures.exists('portrait-mc')) this.load.image('portrait-mc', '/dialogue/mc%20dialogue.png')
+    if (!this.textures.exists('portrait-ai')) this.load.image('portrait-ai', '/dialogue/villain%20dialogue.png')
     for (const [key, path, size] of SHEETS) {
       if (!this.textures.exists(key)) this.load.spritesheet(key, `/animations/${encodeURI(path)}`, { frameWidth: size, frameHeight: size })
     }

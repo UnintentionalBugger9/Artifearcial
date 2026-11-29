@@ -26,12 +26,12 @@ export default class StartScene extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('room', '/start/home%20bg.png')
-    this.load.image('laptop', '/start/laptop.png')
-    this.load.image('ending-sleeping', '/ending/guy%20sleeping.png')
-    this.load.image('ending-awake', '/ending/guy%20woken%20up.png')
-    this.load.svg('plus-icon', '/start/plus.svg')
-    this.load.svg('microphone-icon', '/start/microphone.svg')
+    if (!this.textures.exists('room')) this.load.image('room', '/start/home%20bg.png')
+    if (!this.textures.exists('laptop')) this.load.image('laptop', '/start/laptop.png')
+    if (!this.textures.exists('ending-sleeping')) this.load.image('ending-sleeping', '/ending/guy%20sleeping.png')
+    if (!this.textures.exists('ending-awake')) this.load.image('ending-awake', '/ending/guy%20woken%20up.png')
+    if (!this.textures.exists('plus-icon')) this.load.svg('plus-icon', '/start/plus.svg')
+    if (!this.textures.exists('microphone-icon')) this.load.svg('microphone-icon', '/start/microphone.svg')
   }
 
   create() {

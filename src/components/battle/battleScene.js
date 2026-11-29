@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { SCENE_ASSETS } from './sceneAssets.generated.js'
+import { DEFAULT_SCENE_LAYOUTS, DEFAULT_SCENE_SIZE } from './defaultSceneLayouts.js'
 
 const FONT = 'Bricolage Grotesque, sans-serif'
 
@@ -16,8 +17,11 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
     init(data) { this.entryData = data || {} }
 
     preload() {
-      this.load.image(this.backgroundKey, backgroundPath)
-      this.assetList.forEach((asset, index) => this.load.image(`${this.scene.key}-asset-${index}`, asset.url))
+      if (!this.textures.exists(this.backgroundKey)) this.load.image(this.backgroundKey, backgroundPath)
+      this.assetList.forEach((asset, index) => {
+        const key = `${this.scene.key}-asset-${index}`
+        if (!this.textures.exists(key)) this.load.image(key, asset.url)
+      })
       sceneContent?.preload?.(this)
     }
 
@@ -75,7 +79,7 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
         })
         return { thumbnail, label, hit }
       })
-      this.defaultImageSize = Number(localStorage.getItem(`artifearcia:${this.scene.key}:default-size`)) || 0.34
+      this.defaultImageSize = Number(localStorage.getItem(`artifearcia:${this.scene.key}:default-size`)) || DEFAULT_SCENE_LAYOUTS[this.scene.key]?.defaultSize || 0.34
       this.gridSize = 32
       this.gridOn = false
       this.grid = this.add.graphics().setDepth(5)
@@ -474,25 +478,41 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
     }
 
     restoreScene() {
+      const fallback = DEFAULT_SCENE_LAYOUTS[this.scene.key]
+      let stored = []
       try {
-        const stored = JSON.parse(localStorage.getItem(`artifearcia:${this.scene.key}:objects`) || '[]')
-        stored.forEach((item) => {
-          if (!this.textures.exists(item.texture)) return
-          const image = this.add.image(item.x, item.y, item.texture).setScale(item.scale)
-            .setDepth(10).setData('sceneImage', true).setInteractive({ useHandCursor: true })
-          this.input.setDraggable(image)
-        })
+        const parsed = JSON.parse(localStorage.getItem(`artifearcia:${this.scene.key}:objects`) || 'null')
+        if (Array.isArray(parsed) && parsed.length) stored = parsed
       } catch {
         localStorage.removeItem(`artifearcia:${this.scene.key}:objects`)
       }
+      const usingDefaultObjects = !stored.length && Boolean(fallback?.objects?.length)
+      const items = usingDefaultObjects ? fallback.objects : stored
+      const sx = usingDefaultObjects ? this.scale.width / DEFAULT_SCENE_SIZE.width : 1
+      const sy = usingDefaultObjects ? this.scale.height / DEFAULT_SCENE_SIZE.height : 1
+      items.forEach((item) => {
+        if (!this.textures.exists(item.texture)) return
+        const scaleX = (item.scaleX ?? item.scale ?? 1) * sx
+        const scaleY = (item.scaleY ?? item.scale ?? 1) * sy
+        const match = item.texture.match(new RegExp(`^${this.scene.key}-asset-(\\d+)$`))
+        const assetName = item.assetName || (match ? this.assetList[Number(match[1])]?.name : '') || ''
+        const image = this.add.image(item.x * sx, item.y * sy, item.texture).setScale(scaleX, scaleY)
+          .setDepth(10).setData('sceneImage', true).setData('assetName', assetName)
+          .setInteractive({ useHandCursor: true })
+        this.input.setDraggable(image)
+      })
       try {
         const savedGround = JSON.parse(localStorage.getItem(`artifearcia:${this.scene.key}:ground`) || 'null')
-        if (savedGround) {
-          this.groundMarkers = Array.isArray(savedGround) ? savedGround : savedGround.markers || []
+        const savedMarkers = Array.isArray(savedGround) ? savedGround : savedGround?.markers || []
+        if (savedMarkers.length) {
+          this.groundMarkers = savedMarkers
           this.groundMarkerSize = Array.isArray(savedGround) ? { width: this.scale.width, height: this.scale.height } : savedGround.size
-          this.resizeGroundMarkers(this.scale.width, this.scale.height)
-          this.drawGroundMarkers()
+        } else if (fallback?.ground?.length) {
+          this.groundMarkers = fallback.ground.map((mark) => ({ ...mark }))
+          this.groundMarkerSize = { ...DEFAULT_SCENE_SIZE }
         }
+        this.resizeGroundMarkers(this.scale.width, this.scale.height)
+        this.drawGroundMarkers()
       } catch {
         localStorage.removeItem(`artifearcia:${this.scene.key}:ground`)
       }
@@ -500,7 +520,7 @@ export function createBattleScene(sceneKey, backgroundPath, sceneContent = null)
 
     saveScene() {
       const objects = this.children.list.filter((item) => item.getData?.('sceneImage') && item.visible)
-        .map((item) => ({ texture: item.texture.key, x: item.x, y: item.y, scale: item.scaleX }))
+        .map((item) => ({ texture: item.texture.key, x: item.x, y: item.y, scale: item.scaleX, scaleX: item.scaleX, scaleY: item.scaleY }))
       localStorage.setItem(`artifearcia:${this.scene.key}:objects`, JSON.stringify(objects))
       localStorage.setItem(`artifearcia:${this.scene.key}:ground`, JSON.stringify({ markers: this.groundMarkers, size: { width: this.scale.width, height: this.scale.height } }))
       this.scene.start('StartScene')
