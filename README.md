@@ -42,10 +42,10 @@ Controls are present in options along with how to play
 
 An optional secret route lets you unlock **Lightning** early, **skip the Ice level (Scene 5)**, and **restrict your powers to two (`Wind` and `Lightning`)**:
 
-1. **Trigger in Scene 3**:
+1. **Trigger in Wind level**:
    - Use **Wind** (`C` canvas stroke or `J` attack) on the left `leaf` (`tryWindLeaf`) to drop `lbox` onto the ground.
    - Interact (`P` / `"Enter portal?"`) to save Scene 3's snapshot in `registry['scene3-return-data']` and launch **Scene 4 (`Scene4Level`)**.
-2. **Sacrifice Choice in Scene 4**:
+2. **Sacrifice Choice in Lightning level**:
    - Interact with the `lightning orb` (`P`). Accepting the sacrifice sets:
    - Removal of fire, water and ice gem
 3. **Skip Ice Level**:
