@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
 import { getMarkedGroundAreas, setActorFeetOrigin } from './groundAreas.js'
@@ -8,12 +9,14 @@ const FONT = 'Bricolage Grotesque, sans-serif'
 const SHEETS = [
   ['s5-mc-idle', 'mc/mc idle.png', 256, 5], ['s5-mc-run', 'mc/mc run.png', 256, 3],
   ['s5-mc-jump', 'mc/mc jump.png', 256, 5],
+  ['s5-mc-attack', 'mc/mc attack.png', 256, 5],
 ]
 
 export default class Scene5Level extends Phaser.Scene {
   constructor() { super('Scene5Level') }
   init(data) { this.levelData = data }
   preload() {
+    preloadCombatHud(this)
     preloadElementEffects(this, 'ice')
     if (!this.textures.exists('s5-portrait-mc')) this.load.image('s5-portrait-mc', '/dialogue/mc%20dialogue.png')
     if (!this.textures.exists('s5-portrait-ai')) this.load.image('s5-portrait-ai', '/dialogue/villain%20dialogue.png')
@@ -24,7 +27,7 @@ export default class Scene5Level extends Phaser.Scene {
   create() {
     this.phase = 'intro'; this.view = this.add.container(); this.projectiles = []; this.thrownObjects = []
     this.makeAnimations(); createElementEffectAnimations(this, 'ice'); this.fitCamera(); this.scale.on('resize', this.fitCamera, this)
-    this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,K,ENTER,ESC')
+    this.keys = this.input.keyboard.addKeys('A,D,LEFT,RIGHT,SPACE,SHIFT,J,K,ENTER,ESC')
     this.input.keyboard.on('keydown-ENTER', () => this.advanceDialogue())
     this.input.keyboard.on('keydown-ESC', () => this.exitLevel())
     this.events.once('shutdown', () => {
@@ -84,7 +87,7 @@ export default class Scene5Level extends Phaser.Scene {
   }
   advanceDialogue() { if (this.phase === 'dialogue') { const next = this.nextDialogue; this.nextDialogue = null; next?.() } }
   beginBattle() {
-    this.clearView(); this.phase = 'battle'; this.hp = 100; this.maxHp = 100
+    this.clearView(); this.phase = 'battle'; this.hp = 100; this.maxHp = 100; this.attackReady = 0; this.attackHold = 0
     this.dashReady = 0; this.parryReady = 0; this.parryUntil = 0
     this.nextObjectAt = this.time.now + 1200; this.objectsThrown = 0; this.objectGoal = 15
     this.nextFreezeAt = this.time.now + 5200; this.hurtUntil = 0
@@ -122,12 +125,10 @@ export default class Scene5Level extends Phaser.Scene {
     }
     const first = [...this.platforms].sort((a, b) => a.left - b.left)[0]
     this.player = this.actor(first.left + 34, 's5-mc-idle', first)
-    this.hud = this.label(22, 18, 'DODGE THE OBJECTS', 19).setBackgroundColor('#252525').setPadding(9).setDepth(20)
-    this.objectCounter = this.label(W - 22, 18, '', 19).setOrigin(1, 0).setBackgroundColor('#252525').setPadding(9).setDepth(20)
-    this.hpLabel = this.label(22, 54, '', 15).setDepth(20)
-    this.hpTrack = this.add.rectangle(78, 59, 180, 12, 0x30343a).setOrigin(0).setDepth(20)
-    this.hpFill = this.add.rectangle(78, 59, 180, 12, 0x63d391).setOrigin(0).setDepth(21)
-    this.controls = this.label(22, H - 40, 'Move · jump · dash · parry · Dodge all 15 objects', 15).setBackgroundColor('#252525').setPadding(6).setDepth(20)
+    createCombatHud(this, { showAi: false })
+    this.hud = this.label(22, 90, 'DODGE THE OBJECTS', 18).setBackgroundColor('#252525').setPadding(8).setDepth(20)
+    this.objectCounter = this.label(W - 22, 90, '', 18).setOrigin(1, 0).setBackgroundColor('#252525').setPadding(8).setDepth(20)
+    this.controls = this.label(22, H - 40, 'Move · jump · dash · K parry · J attack / hold for full-power combo · Dodge 15 objects', 15).setBackgroundColor('#252525').setPadding(6).setDepth(20)
     this.updateHud()
   }
   actor(x, animation, platform) {
@@ -161,9 +162,9 @@ export default class Scene5Level extends Phaser.Scene {
     if (stroke.length) {
       const end = stroke.at(-1)
       playElementEffect(this, 'ice', 'draw', end.x, end.y, { width: 110, height: 92, depth: 16, lifespan: 1400 })
-      if (Phaser.Math.Distance.Between(end.x, end.y, this.ai.x, this.ai.y - 70) < 190) {
-        this.ai.locked = Math.max(this.ai.locked, this.time.now + 900)
-        this.damageAI(12)
+      for (const projectile of this.projectiles) {
+        if (projectile.busy && !projectile.returning &&
+          Phaser.Math.Distance.Between(end.x, end.y, projectile.image.x, projectile.image.y) < 190) this.resetProjectile(projectile)
       }
     }
   }
@@ -180,7 +181,9 @@ export default class Scene5Level extends Phaser.Scene {
       const flake = this.add.circle(x, y, Phaser.Math.Between(2, 5), 0xdff8ff, Phaser.Math.FloatBetween(0.55, 0.95)).setDepth(26)
       this.tweens.add({ targets: flake, x: x + Phaser.Math.Between(-100, 100), y: H + 30, alpha: 0.15, duration: Phaser.Math.Between(1600, 2800), delay: Phaser.Math.Between(0, 900), onComplete: () => flake.destroy() })
     }
-    this.time.delayedCall(850, () => { if (this.phase === 'battle') this.damageAI(38) })
+    this.time.delayedCall(850, () => {
+      if (this.phase === 'battle') this.projectiles.forEach(projectile => this.resetProjectile(projectile))
+    })
   }
   createVillainSnowfall() {
     this.playerFrozenUntil = this.time.now + 1700
@@ -198,8 +201,17 @@ export default class Scene5Level extends Phaser.Scene {
   }
   updateHud() {
     this.objectCounter?.setText(`OBJECTS  ${this.objectsThrown || 0}/${this.objectGoal || 15}`)
-    this.hpLabel?.setText(`HP  ${this.hp ?? this.maxHp ?? 100}`)
-    this.hpFill?.setSize(180 * Phaser.Math.Clamp((this.hp ?? this.maxHp ?? 100) / (this.maxHp || 100), 0, 1), 12)
+    updateCombatHud(this)
+  }
+  attackObject(charged) {
+    this.attackReady = this.time.now + (charged ? 1100 : 450)
+    this.animate(this.player, 's5-mc-attack', 350)
+    const reach = charged ? 350 : 230
+    const targets = this.projectiles.filter(projectile => projectile.busy && !projectile.returning &&
+      Math.abs(this.player.x - projectile.image.x) < reach &&
+      Math.abs(this.player.y - 55 - projectile.image.y) < 170)
+    if (charged) targets.forEach(projectile => this.resetProjectile(projectile))
+    else if (targets.length) this.resetProjectile(targets[0])
   }
   nearestPlatform(x) { return this.platforms.reduce((best, p) => Math.abs((p.left + p.right) / 2 - x) < Math.abs((best.left + best.right) / 2 - x) ? p : best, this.platforms[0]) }
   launchPlacedObject() {
@@ -221,17 +233,6 @@ export default class Scene5Level extends Phaser.Scene {
     this.updateHud()
     return true
   }
-  swordAttack() {
-    const ai = this.ai, player = this.player
-    ai.face = player.x < ai.x ? -1 : 1
-    this.animate(ai, 's5-ai-sword', 650)
-    this.time.delayedCall(310, () => {
-      if (this.phase !== 'battle') return
-      const close = Math.abs(player.x - ai.x) < 170 && Math.abs(player.y - ai.y) < 145
-      if (close && this.time.now > this.parryUntil) this.floatText(player.x, player.y - 110, 'SWORD HIT · TEST HEALTH UNLIMITED', '#f4c2c2')
-      else if (close) this.floatText(player.x, player.y - 110, 'PARRY', '#b9f2ff')
-    })
-  }
   update(_time, delta) {
     if (this.phase !== 'battle') return
     const now = this.time.now, dt = Math.min(delta / 1000, 0.033), p = this.player
@@ -243,6 +244,11 @@ export default class Scene5Level extends Phaser.Scene {
     if (just(this.keys.SPACE) && p.grounded) p.vy = -590
     if (just(this.keys.SHIFT) && now >= this.dashReady) { this.dashUntil = now + 180; this.dashReady = now + 950 }
     if (just(this.keys.K) && now >= this.parryReady) { this.parryUntil = now + 380; this.parryReady = now + 850 }
+    if (just(this.keys.J) && now >= this.attackReady) { this.attackHold = now; this.comboArmed = this.combatPower === 100 }
+    if (this.attackHold && !this.keys.J.isDown) {
+      const charged = useCombatCombo(this, now - this.attackHold >= 700, this.comboArmed)
+      this.attackHold = 0; this.attackObject(charged)
+    }
     if (now >= p.locked) this.animate(p, p.grounded ? (move ? 's5-mc-run' : 's5-mc-idle') : 's5-mc-jump')
     if (now >= this.nextFreezeAt && p.grounded) {
       this.nextFreezeAt = now + 9000
@@ -260,13 +266,17 @@ export default class Scene5Level extends Phaser.Scene {
       if (hit) {
         if (now < this.parryUntil) {
           this.floatText(p.x, p.y - 110, 'PARRY', '#b9f2ff')
-          projectile.vx *= -0.6; projectile.vy = -180
+          gainCombatPower(this)
+          this.resetProjectile(projectile)
         } else {
-          this.damagePlayer(25)
+          this.damagePlayer(20)
           this.resetProjectile(projectile)
           break
         }
-      } else if (image.x < -100 || image.x > W + 100 || image.y < -100 || image.y > H + 100) this.resetProjectile(projectile)
+      } else if (image.x < -100 || image.x > W + 100 || image.y < -100 || image.y > H + 100) {
+        gainCombatPower(this)
+        this.resetProjectile(projectile)
+      }
     }
     this.updateHud()
     if (this.phase === 'battle' && this.objectsThrown >= this.objectGoal && this.projectiles.length === 0) this.winDodge()

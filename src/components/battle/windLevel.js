@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
@@ -17,6 +18,7 @@ export default class WindLevel extends Phaser.Scene {
   constructor() { super('WindLevel') }
   init(data) { this.levelData = data }
   preload() {
+    preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'wind')
     this.load.image('wind-reference', '/scenes/scene1/wind%20image.jpg')
@@ -302,7 +304,7 @@ export default class WindLevel extends Phaser.Scene {
 
   beginBattle() {
     this.clearView(); this.phase = 'battle'
-    this.hp = Infinity; this.aiHp = 180; this.windReady = 0; this.dashReady = 0; this.parryReady = 0
+    this.hp = 100; this.aiHp = 100; this.windReady = 0; this.dashReady = 0; this.parryReady = 0
     this.attackReady = 0; this.hurtUntil = 0; this.parryUntil = 0; this.dashUntil = 0
     this.platforms = []
     const data = this.levelData
@@ -335,7 +337,8 @@ export default class WindLevel extends Phaser.Scene {
     this.ai.returnPlatform = lastPlatform
     this.aiRoutineState = 'start-wait'
     this.aiRoutineUntil = this.time.now + 1000
-    this.hud = this.label(25, 18, '', 21, '#ffffff').setBackgroundColor('#222222').setPadding(10).setDepth(20)
+    createCombatHud(this)
+    this.hud = this.label(25, 90, '', 18, '#ffffff').setBackgroundColor('#222222').setPadding(8).setDepth(20)
     this.controls = this.label(25, H - 58, 'A/D or ←/→ Move • Space Jump • Shift Dash • K Parry\nJ: wind ball / hold 0.7s: cyclone • Hold C + draw a line: wind push', 16, '#ffffff').setBackgroundColor('#222222').setPadding(6).setDepth(20)
     this.gestureInk = this.add.graphics().setDepth(30)
     this.updateHUD()
@@ -412,7 +415,8 @@ export default class WindLevel extends Phaser.Scene {
       const forwardDistance = (this.player.x - ai.x) * ai.face
       const facingPlayer = forwardDistance >= 28 && forwardDistance <= 168
       const samePlatformHeight = Math.abs(this.player.y - ai.y) < 88
-      if (facingPlayer && samePlatformHeight) this.damagePlayer(12)
+      if (facingPlayer && samePlatformHeight) this.damagePlayer(20)
+      else gainCombatPower(this)
     })
   }
   updateVillain(now) {
@@ -430,11 +434,13 @@ export default class WindLevel extends Phaser.Scene {
     this.tweens.add({ targets: label, y: y - 45, alpha: 0, duration: 900, onComplete: () => label.destroy() })
   }
   updateHUD() {
-    this.hud.setText(`ANTONIO ∞ HP     AI-PT ${this.aiHp}/180     ${this.attackHeld !== null ? 'CHARGING' : 'WIND'}\nDash ${this.time.now >= this.dashReady ? 'ready' : 'cooling'} · Parry ${this.time.now >= this.parryReady ? 'ready' : 'cooling'} · Canvas ${this.time.now >= this.windReady ? 'ready' : 'cooling'}`)
+    this.hud.setText(`${this.attackHeld !== null ? 'CHARGING' : 'WIND'} · Dash ${this.time.now >= this.dashReady ? 'ready' : 'cooling'} · Parry ${this.time.now >= this.parryReady ? 'ready' : 'cooling'}`)
+    updateCombatHud(this)
   }
   damageAI(amount) {
     if (this.phase !== 'battle') return
     this.aiHp = Math.max(0, this.aiHp - amount)
+    updateCombatHud(this)
     this.floatText(this.ai.x, this.ai.y - 110, `-${amount}`, '#ffb9b9')
     if (this.aiHp === 0) {
       this.phase = 'ending'
@@ -448,16 +454,20 @@ export default class WindLevel extends Phaser.Scene {
   }
   damagePlayer(amount) {
     if (this.phase !== 'battle') return
-    if (this.time.now < this.hurtUntil || this.time.now < this.dashUntil) return
+    if (this.time.now < this.hurtUntil) return
+    if (this.time.now < this.dashUntil) { gainCombatPower(this); return }
     if (this.time.now < this.parryUntil) {
+      gainCombatPower(this)
       this.floatText(this.player.x, this.player.y - 100, 'PARRY', '#b8f5e1')
       this.ai.stunned = this.time.now + 1400
       this.aiRoutineState = 'recover'; this.aiRoutineUntil = this.time.now + 1000
       this.damageAI(12); return
     }
-    this.hp = Infinity; this.hurtUntil = this.time.now + 900
+    this.hp = Math.max(0, this.hp - amount); this.hurtUntil = this.time.now + 900
+    updateCombatHud(this)
     this.animate(this.player, 'mc-damage', 450)
     this.floatText(this.player.x, this.player.y - 110, `-${amount}`, '#ff9999')
+    if (!this.hp) this.showDialogue('Antonio', 'I ran out of health. Try again?', () => this.scene.restart(this.levelData))
   }
   fireAttack(charged) {
     this.attackReady = this.time.now + (charged ? 1100 : 420)
@@ -508,8 +518,8 @@ export default class WindLevel extends Phaser.Scene {
     if (just(this.keys.SPACE) && p.grounded) { p.vy = -590; this.animate(p, 'mc-jump', 350) }
     if (just(this.keys.SHIFT) && now >= this.dashReady) { this.dashUntil = now + 180; this.dashReady = now + 1000 }
     if (just(this.keys.K) && now >= this.parryReady) { this.parryUntil = now + 320; this.parryReady = now + 850; this.animate(p, 'mc-parry', 350) }
-    if (just(this.keys.J) && now >= this.attackReady) this.attackHeld = now
-    if (this.attackHeld !== null && !this.keys.J.isDown) { const charge = now - this.attackHeld >= 700; this.attackHeld = null; this.fireAttack(charge) }
+    if (just(this.keys.J) && now >= this.attackReady) { this.attackHeld = now; this.comboArmed = this.combatPower === 100 }
+    if (this.attackHeld !== null && !this.keys.J.isDown) { const charge = useCombatCombo(this, now - this.attackHeld >= 700, this.comboArmed); this.attackHeld = null; this.fireAttack(charge) }
     if (now >= p.locked) this.animate(p, p.grounded ? (move ? 'mc-run' : 'mc-idle') : 'mc-jump')
     this.updateVillain(now)
     if (now >= ai.locked) this.animate(ai, 'ai-idle')

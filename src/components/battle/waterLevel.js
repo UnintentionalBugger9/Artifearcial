@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
@@ -20,6 +21,7 @@ export default class WaterLevel extends Phaser.Scene {
   constructor() { super('WaterLevel') }
   init(data) { this.levelData = data; this.fromScene4 = Boolean(data?.fromScene4) }
   preload() {
+    preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'water')
     if (!this.textures.exists('water-bubble')) {
@@ -108,7 +110,7 @@ export default class WaterLevel extends Phaser.Scene {
   advanceDialogue() { if (this.phase === 'dialogue') { const next = this.nextDialogue; this.nextDialogue = null; next?.() } }
 
   beginBattle() {
-    this.clearView(); this.phase = 'battle'; this.playerWater = 0; this.aiWater = 0
+    this.clearView(); this.phase = 'battle'; this.playerWater = 0; this.aiWater = 0; this.playerHp = 100; this.aiHp = 100
     this.attackReady = 0; this.dashReady = 0; this.parryUntil = 0
     this.aiNextAttackAt = this.time.now + 1000; this.waterReady = 0; this.projectileReady = 0
     this.playerChannel = null; this.aiChannel = null; this.aiBusy = false; this.aiAttackToken = 0
@@ -153,13 +155,14 @@ export default class WaterLevel extends Phaser.Scene {
     this.ai.face = this.tub.x < this.ai.x ? -1 : 1
     this.ai.sprite.setPosition(this.ai.x, this.ai.y).setFlipX(this.ai.face < 0)
     this.animate(this.ai, 'ai-idle')
-    this.hud = this.label(22, 18, '', 18).setBackgroundColor('#153a4a').setPadding(9).setDepth(20)
-    this.playerWaterLabel = this.label(22, 61, '', 15).setDepth(20)
-    this.aiWaterLabel = this.label(W - 22, 61, '', 15).setOrigin(1, 0).setDepth(20)
-    this.playerWaterTrack = this.add.rectangle(22, 88, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
-    this.playerWaterFill = this.add.rectangle(22, 88, 0, 12, 0x56d7ef).setOrigin(0).setDepth(21)
-    this.aiWaterTrack = this.add.rectangle(W - 282, 88, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
-    this.aiWaterFill = this.add.rectangle(W - 282, 88, 0, 12, 0xffad5a).setOrigin(0).setDepth(21)
+    createCombatHud(this)
+    this.hud = this.label(22, 140, '', 18).setBackgroundColor('#153a4a').setPadding(9).setDepth(20)
+    this.playerWaterLabel = this.label(22, 80, '', 15).setDepth(20)
+    this.aiWaterLabel = this.label(W - 22, 80, '', 15).setOrigin(1, 0).setDepth(20)
+    this.playerWaterTrack = this.add.rectangle(22, 110, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
+    this.playerWaterFill = this.add.rectangle(22, 110, 0, 12, 0x56d7ef).setOrigin(0).setDepth(21)
+    this.aiWaterTrack = this.add.rectangle(W - 282, 110, 260, 12, 0x203f4c).setOrigin(0).setDepth(20)
+    this.aiWaterFill = this.add.rectangle(W - 282, 110, 0, 12, 0xffad5a).setOrigin(0).setDepth(21)
     this.controls = this.label(22, H - 55, 'A/D or LEFT/RIGHT move · Space jump · Shift dash · K parry · J water shuriken / hold for tsunami\nHold C and draw a bubble · Near the tub, press E to absorb while AI-PT is slowed', 15).setBackgroundColor('#153a4a').setPadding(6).setDepth(20)
     this.absorbPrompt = this.label(0, 0, 'E  ABSORB', 17).setOrigin(0.5).setBackgroundColor('#176a83').setPadding(9).setDepth(24).setVisible(false)
     this.boxPrompt = createPPrompt(this, () => this.useBoxPortal())
@@ -220,6 +223,7 @@ export default class WaterLevel extends Phaser.Scene {
     if (duration) actor.locked = this.time.now + duration
   }
   updateHud() {
+    updateCombatHud(this)
     const remaining = this.waterLayers?.filter(layer => !layer.consumed).length || 0
     this.hud?.setText(`WATER RACE  ·  ${remaining} LAYERS LEFT  ·  NEED ${this.targetWater} TO WIN`)
     const target = Math.max(1, this.targetWater || 1)
@@ -453,6 +457,9 @@ export default class WaterLevel extends Phaser.Scene {
   }
   damageAI(amount, duration = 2000, teleportBehindPlayer = false) {
     if (this.phase !== 'battle') return
+    this.aiHp = Math.max(0, this.aiHp - amount)
+    updateCombatHud(this)
+    if (!this.aiHp) { this.winLevel(); return }
     this.aiAttackToken++
     this.aiBusy = false
     this.ai.sprite.setAlpha(1)
@@ -466,6 +473,13 @@ export default class WaterLevel extends Phaser.Scene {
     this.applySlow(this.ai, duration)
     this.aiBubbleShots.forEach(shot => shot.sprite.destroy()); this.aiBubbleShots = []
     this.floatText(this.ai.x, this.ai.y - 100, 'AI-PT SLOWED', '#b7f8ff')
+  }
+  damagePlayer(amount) {
+    if (this.phase !== 'battle' || this.time.now < (this.playerHurtUntil || 0)) return
+    this.playerHp = Math.max(0, this.playerHp - amount)
+    this.playerHurtUntil = this.time.now + 750
+    updateCombatHud(this)
+    if (!this.playerHp) this.failLevel()
   }
   winLevel() {
     if (this.phase !== 'battle') return
@@ -493,9 +507,9 @@ export default class WaterLevel extends Phaser.Scene {
       p.vx = p.face * (this.isSlowed(p) ? 360 : 760)
     }
     if (just(this.keys.K) && now >= this.parryUntil - 400) { this.parryUntil = now + 350; this.animate(p, 'mc-parry', 350) }
-    if (just(this.keys.J) && now >= this.attackReady) this.attackHold = now
+    if (just(this.keys.J) && now >= this.attackReady) { this.attackHold = now; this.comboArmed = this.combatPower === 100 }
     if (this.attackHold && !this.keys.J.isDown) {
-      const charged = now - this.attackHold >= 700
+      const charged = useCombatCombo(this, now - this.attackHold >= 700, this.comboArmed)
       this.attackHold = 0
       this.waterAttack(charged)
     }
@@ -556,11 +570,16 @@ export default class WaterLevel extends Phaser.Scene {
       shot.sprite.x += shot.vx * dt; shot.sprite.y += shot.vy * dt
       if (Phaser.Math.Distance.Between(shot.sprite.x, shot.sprite.y, p.x, p.y - 72) < 48) {
         shot.sprite.destroy()
-        this.applySlow(p, 2000)
+        if (now < this.parryUntil) { gainCombatPower(this); this.damageAI(10); this.floatText(p.x, p.y - 115, 'PARRY', '#a8f2ff') }
+        else {
+          this.damagePlayer(20)
+          this.applySlow(p, 2000)
+          this.floatText(p.x, p.y - 115, 'BUBBLE TRAP  ·  SLOWED', '#a8f2ff')
+        }
         this.returnAiToHome(shot.token)
-        this.floatText(p.x, p.y - 115, 'BUBBLE TRAP  ·  SLOWED', '#a8f2ff')
       } else if (now > shot.expires) {
         shot.sprite.destroy()
+        gainCombatPower(this)
         if (shot.token === this.aiAttackToken && this.aiBusy) {
           this.aiBusy = false
           this.aiNextAttackAt = now + 1000

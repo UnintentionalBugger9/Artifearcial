@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
@@ -19,6 +20,7 @@ export default class Scene6Level extends Phaser.Scene {
   constructor() { super('Scene6Level') }
   init(data) { this.levelData = data }
   preload() {
+    preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'earth')
     if (!this.textures.exists('s6-portrait-mc')) this.load.image('s6-portrait-mc', '/dialogue/mc%20dialogue.png')
@@ -99,7 +101,7 @@ export default class Scene6Level extends Phaser.Scene {
   }
   advanceDialogue() { if (this.phase === 'dialogue') { const next = this.nextDialogue; this.nextDialogue = null; next?.() } }
   beginBattle() {
-    this.clearView(); this.phase = 'battle'; this.playerHp = 100; this.aiHp = 360
+    this.clearView(); this.phase = 'battle'; this.playerHp = 100; this.aiHp = 100
     this.platforms = []; this.projectiles = []; this.attackReady = 0; this.dashReady = 0; this.parryReady = 0; this.parryUntil = 0
     this.aiActionState = 'teleport-wait'; this.aiActionAt = this.time.now + 1000
     const data = this.levelData
@@ -143,7 +145,8 @@ export default class Scene6Level extends Phaser.Scene {
     this.ai = this.actor(rightPlatform.right - 36, rightPlatform, 's6-ai-idle')
     this.ai.face = -1; this.ai.sprite.setFlipX(true)
     this.ai.nextParryAt = this.time.now + 900
-    this.hud = this.label(22, 18, '', 19).setBackgroundColor('#29251e').setPadding(9).setDepth(20)
+    createCombatHud(this)
+    this.hud = this.label(22, 90, '', 18).setBackgroundColor('#29251e').setPadding(9).setDepth(20)
     this.controls = this.label(22, H - 43, 'A/D or ←/→ move · Space jump · Shift dash · K parry · J mudball / hold for sliding rock · Hold C and draw across a ground tile to open a hole', 14).setBackgroundColor('#29251e').setPadding(6).setDepth(20)
     this.canvasInk = this.add.graphics().setDepth(40)
     this.updateHud()
@@ -161,7 +164,7 @@ export default class Scene6Level extends Phaser.Scene {
     }
     if (duration) actor.locked = this.time.now + duration
   }
-  updateHud() { this.hud?.setText(`ANTONIO ${this.playerHp}/100    AI-PT ${this.aiHp}/360    POWER ${this.activeAbility.toUpperCase()}`) }
+  updateHud() { this.hud?.setText(`POWER ${this.activeAbility.toUpperCase()} · Hold J for combo at full power`); updateCombatHud(this) }
   pointerPoint(pointer) { return this.cameras.main.getWorldPoint(pointer.x, pointer.y) }
   pointerDown(pointer) { if (this.phase === 'canvas' && this.keys.C.isDown) this.stroke = [this.pointerPoint(pointer)] }
   pointerMove(pointer) {
@@ -317,9 +320,11 @@ export default class Scene6Level extends Phaser.Scene {
     ai.face = player.x < ai.x ? -1 : 1
     this.animate(ai, 's6-ai-sword', 680)
     this.time.delayedCall(330, () => {
-      if (this.phase === 'battle' && Math.abs(player.x - ai.x) < 180 && Math.abs(player.y - ai.y) < 155 && this.time.now > this.parryUntil) {
-        this.damageActor(player, 12, 'STONE SWORD · -12 HP')
-      }
+      if (this.phase !== 'battle') return
+      const close = Math.abs(player.x - ai.x) < 180 && Math.abs(player.y - ai.y) < 155
+      if (close && this.time.now < this.parryUntil) gainCombatPower(this)
+      else if (close) this.damageActor(player, 20, 'STONE SWORD · -20 HP')
+      else gainCombatPower(this)
     })
   }
   update(_time, delta) {
@@ -332,9 +337,9 @@ export default class Scene6Level extends Phaser.Scene {
     if (just(this.keys.SPACE) && p.grounded) p.vy = -590
     if (just(this.keys.SHIFT) && now >= this.dashReady) { this.dashUntil = now + 180; this.dashReady = now + 950 }
     if (just(this.keys.K) && now >= this.parryReady) { this.parryUntil = now + 420; this.parryReady = now + 900 }
-    if (just(this.keys.J) && now >= this.attackReady) this.attackHold = now
+    if (just(this.keys.J) && now >= this.attackReady) { this.attackHold = now; this.comboArmed = this.combatPower === 100 }
     if (this.attackHold && !this.keys.J.isDown) {
-      const held = now - this.attackHold >= 650; this.attackHold = 0
+      const held = useCombatCombo(this, now - this.attackHold >= 650, this.comboArmed); this.attackHold = 0
       if (this.activeAbility === 'earth') {
         if (held) this.launchEarthWall(); else this.launchMudball()
       } else performPowerAttack(this, this.activeAbility, held)
@@ -370,12 +375,16 @@ export default class Scene6Level extends Phaser.Scene {
         this.removeProjectile(projectile)
       } else if (projectile.owner === 'ai' && Math.abs(shot.x - p.x) < (projectile.kind === 'wall' ? 85 : 38) && Math.abs(shot.y - p.y + 65) < 70) {
         if (now < this.parryUntil) {
+          gainCombatPower(this)
           projectile.owner = 'player'; projectile.vx *= -1; projectile.vy = -120
           this.floatText(p.x, p.y - 110, 'PARRY', '#b9f2ff')
         } else {
           this.damageActor(p, 10, 'MUDBALL · -10 HP'); this.removeProjectile(projectile)
         }
-      } else if (now > projectile.life || shot.x < -100 || shot.x > W + 100 || shot.y > H + 100) this.removeProjectile(projectile)
+      } else if (now > projectile.life || shot.x < -100 || shot.x > W + 100 || shot.y > H + 100) {
+        if (projectile.owner === 'ai') gainCombatPower(this)
+        this.removeProjectile(projectile)
+      }
     }
     this.updateHud()
   }

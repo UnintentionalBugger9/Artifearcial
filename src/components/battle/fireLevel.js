@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, gainCombatPower, preloadCombatHud, updateCombatHud, useCombatCombo } from './combatHud.js'
 import { initAbilityMenu, performPowerAttack, preloadAbilityMenu } from './abilityMenu.js'
 import { createElementEffectAnimations, playElementEffect, preloadElementEffects } from './sceneEffects.js'
 import { blurDialogueBackdrop, createDialogueContinue, createDialoguePortrait, createDialogueShade } from './dialogueFx.js'
@@ -18,6 +19,7 @@ export default class FireLevel extends Phaser.Scene {
   constructor() { super('FireLevel') }
   init(data) { this.levelData = data }
   preload() {
+    preloadCombatHud(this)
     preloadAbilityMenu(this)
     preloadElementEffects(this, 'fire')
     this.load.image('fire-lava', '/scenes/scene2/lava%20%201.png')
@@ -101,7 +103,7 @@ export default class FireLevel extends Phaser.Scene {
   }
   advanceDialogue() { if (this.phase === 'dialogue') { const next = this.nextDialogue; this.nextDialogue = null; next?.() } }
   beginBattle() {
-    this.clearView(); this.phase = 'battle'; this.hp = Infinity; this.aiHp = 220
+    this.clearView(); this.phase = 'battle'; this.hp = 100; this.aiHp = 100
     this.fireReady = 0; this.windReady = 0; this.dashReady = 0; this.parryReady = 0; this.nextAI = this.time.now + 1800
     this.platforms = []; this.barrels = []; this.lavaZones = []
     const data = this.levelData
@@ -130,7 +132,8 @@ export default class FireLevel extends Phaser.Scene {
     }
     this.player = this.actor(this.platforms[0].left + 35, 'mc-idle')
     this.ai = this.actor(this.platforms.at(-1).right - 35, 'ai-idle')
-    this.hud = this.label(22, 18, '', 20).setBackgroundColor('#241a17').setPadding(10).setDepth(20)
+    createCombatHud(this)
+    this.hud = this.label(22, 90, '', 17).setBackgroundColor('#241a17').setPadding(8).setDepth(20)
     this.controls = this.label(22, H - 55, 'A/D or ←/→ move · Space jump · Shift dash · K parry · J fireball / hold to erupt\nHold C and draw to create lava plumes · P near barrel: interact', 15).setBackgroundColor('#241a17').setPadding(6).setDepth(20)
     this.prompt = this.label(0, 0, 'P', 18).setOrigin(0.5).setBackgroundColor('#f7b43b').setPadding(8).setDepth(22).setVisible(false)
     this.prompt.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.useBarrel())
@@ -190,11 +193,13 @@ export default class FireLevel extends Phaser.Scene {
     this.time.delayedCall(2600, () => this.popup?.setVisible(false))
   }
   updateHud() {
-    if (this.hud) this.hud.setText(`ANTONIO ∞ HP     AI-PT ${this.aiHp}/220     POWER ${this.activeAbility.toUpperCase()}     Fire ${this.time.now >= this.fireReady ? 'ready' : 'cooling'} · Canvas ${this.time.now >= this.windReady ? 'ready' : 'cooling'}`)
+    if (this.hud) this.hud.setText(`POWER ${this.activeAbility.toUpperCase()} · Fire ${this.time.now >= this.fireReady ? 'ready' : 'cooling'} · Canvas ${this.time.now >= this.windReady ? 'ready' : 'cooling'}`)
+    updateCombatHud(this)
   }
   damageAI(amount) {
     if (this.phase !== 'battle') return
     this.aiHp = Math.max(0, this.aiHp - amount)
+    updateCombatHud(this)
     this.floatText(this.ai.x, this.ai.y - 110, `-${amount}`)
     if (!this.aiHp) this.showDialogue('AI-PT', 'I need to cool down before my system melts!', () => this.exitLevel())
   }
@@ -216,11 +221,19 @@ export default class FireLevel extends Phaser.Scene {
     }
   }
   respawn() {
+    this.damagePlayer(20)
     this.floatText(this.player.x, Math.min(this.player.y - 90, H - 80), 'LAVA DAMAGE · RESPAWN')
     this.player.x = Phaser.Utils.Array.GetRandom(this.platforms).left + 25
     const platform = this.platforms.find(p => this.player.x >= p.left && this.player.x <= p.right) || this.platforms[0]
     this.player.y = platform.y; this.player.vx = 0; this.player.vy = 0
     this.player.sprite.setPosition(this.player.x, this.player.y)
+  }
+  damagePlayer(amount) {
+    if (this.phase !== 'battle' || this.time.now < (this.hurtUntil || 0)) return
+    this.hp = Math.max(0, this.hp - amount)
+    this.hurtUntil = this.time.now + 850
+    updateCombatHud(this)
+    if (!this.hp) this.showDialogue('Antonio', 'I ran out of health. Try again?', () => this.scene.restart(this.levelData))
   }
   integrate(actor, dt) {
     const previousY = actor.y; actor.vy += 1200 * dt; actor.x = Phaser.Math.Clamp(actor.x + actor.vx * dt, 10, W - 10); actor.y += actor.vy * dt; actor.grounded = false
@@ -241,8 +254,8 @@ export default class FireLevel extends Phaser.Scene {
     if (just(this.keys.SPACE) && p.grounded) { p.vy = -590; this.animate(p, 'mc-jump', 350) }
     if (just(this.keys.SHIFT) && now >= this.dashReady) this.dashUntil = now + 180, this.dashReady = now + 950
     if (just(this.keys.K) && now >= this.parryReady) this.parryUntil = now + 300, this.parryReady = now + 850
-    if (just(this.keys.J) && now >= this.fireReady) this.attackHold = now
-    if (this.attackHold && !this.keys.J.isDown) { const charged = now - this.attackHold >= 700; this.attackHold = 0; this.fireAttack(charged) }
+    if (just(this.keys.J) && now >= this.fireReady) { this.attackHold = now; this.comboArmed = this.combatPower === 100 }
+    if (this.attackHold && !this.keys.J.isDown) { const charged = useCombatCombo(this, now - this.attackHold >= 700, this.comboArmed); this.attackHold = 0; this.fireAttack(charged) }
     if (now >= p.locked) this.animate(p, p.grounded ? (move ? 'mc-run' : 'mc-idle') : 'mc-jump')
     this.nearBarrel = this.barrels.some(barrel => Math.abs(p.x - barrel.x) < 190)
     this.prompt.setVisible(this.nearBarrel)
@@ -260,7 +273,13 @@ export default class FireLevel extends Phaser.Scene {
           ai.x = Phaser.Math.Clamp(p.x + (Math.random() < 0.5 ? -110 : 110), platform.left + 10, platform.right - 10)
           ai.y = platform.y; ai.vy = 0; ai.sprite.setPosition(ai.x, ai.y).setAlpha(1)
           this.animate(ai, 'ai-attack', 650)
-          this.time.delayedCall(400, () => { if (this.phase === 'battle' && Math.abs(p.x - ai.x) < 135 && this.time.now > this.parryUntil) this.floatText(p.x, p.y - 105, 'DAMAGE · TESTING HEALTH UNLIMITED') })
+          this.time.delayedCall(400, () => {
+            if (this.phase !== 'battle') return
+            if (Math.abs(p.x - ai.x) < 135) {
+              if (this.time.now < this.parryUntil || this.time.now < this.dashUntil) { gainCombatPower(this); ai.stunned = this.time.now + 1000 }
+              else this.damagePlayer(20)
+            } else gainCombatPower(this)
+          })
         })
       }
     }

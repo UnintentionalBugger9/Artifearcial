@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { createCombatHud, preloadCombatHud } from './combatHud.js'
 import { getMarkedGroundAreas, mapEditorImage, setActorFeetOrigin } from './groundAreas.js'
 import { fitSceneCamera } from './sceneViewport.js'
 import { createPPrompt, showPortalChoice } from './portalChoice.js'
@@ -15,6 +16,7 @@ export default class Scene4Level extends Phaser.Scene {
   constructor() { super('Scene4Level') }
   init(data) { this.levelData = data }
   preload() {
+    preloadCombatHud(this)
     for (const [key, path, , rows] of SHEETS) {
       if (!this.textures.exists(key)) this.load.spritesheet(key, `/animations/${encodeURI(path)}`, { frameWidth: 256, frameHeight: 256, endFrame: rows * 5 - 1 })
     }
@@ -58,8 +60,10 @@ export default class Scene4Level extends Phaser.Scene {
     this.player = { x: floor.left + 35, y: floor.y, vx: 0, vy: 0, face: 1, grounded: true, locked: 0 }
     this.player.sprite = setActorFeetOrigin(this.add.sprite(this.player.x, this.player.y, 's4-mc-idle'), 's4-mc-idle')
       .setDisplaySize(145, 145).setDepth(12).play('s4-mc-idle')
+    this.hp = 100
+    createCombatHud(this, { showAi: false })
     this.prompt = createPPrompt(this, () => this.useOrb())
-    this.hint = this.add.text(22, 20, 'Walk to the lightning orb and press P. Move right to continue.', {
+    this.hint = this.add.text(22, 90, 'Walk to the lightning orb and press P. Move right to continue.', {
       fontFamily: FONT, fontSize: '16px', color: '#ffffff', backgroundColor: '#1d1933', padding: 8,
     }).setDepth(30)
     if (!this.orb) this.hint.setText('Place the lightning orb in the Scene 4 editor, then start the level.')
