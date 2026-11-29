@@ -31,6 +31,7 @@ export default class CutsceneStart extends Phaser.Scene {
   preload() {
     if (!this.textures.exists('frustrated')) this.load.image('frustrated', '/cutsceneStart/guy%20frustrated.png')
     if (!this.textures.exists('slop')) this.load.image('slop', '/cutsceneStart/slop%20sight.png')
+    if (!this.cache.audio.exists('typing-click')) this.load.audio('typing-click', '/typing-click.wav')
   }
 
   create() {
@@ -111,6 +112,9 @@ export default class CutsceneStart extends Phaser.Scene {
     if (this.typingIndex >= this.typingWords.length) return
     this.storyText.setText(this.storyText.text + this.typingWords[this.typingIndex])
     this.typingIndex += 1
+    if (this.cache.audio.exists('typing-click')) {
+      this.sound.play('typing-click', { volume: 0.25 })
+    }
     if (this.typingIndex < this.typingWords.length) {
       this.typingEvent = this.time.delayedCall(170, this.typeNextWord, [], this)
     }

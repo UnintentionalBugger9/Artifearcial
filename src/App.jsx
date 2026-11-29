@@ -28,7 +28,7 @@ function App() {
       type: Phaser.AUTO,
       parent: gameHost.current,
       backgroundColor: '#111014',
-      audio: { noAudio: true },
+      audio: { disableWebAudio: false },
       scene: [PreloadScene, StartScene, CutsceneStart, ChatScene, BattleScene1, BattleScene2, BattleScene3, BattleScene4, BattleScene5, BattleScene6, WindLevel, FireLevel, WaterLevel, Scene4Level, Scene5Level, Scene6Level],
       scale: {
         mode: Phaser.Scale.RESIZE,

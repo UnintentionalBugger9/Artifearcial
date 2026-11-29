@@ -32,6 +32,7 @@ export default class ChatScene extends Phaser.Scene {
   preload() {
     if (!this.textures.exists('chat-search')) this.load.svg('chat-search', '/chat-icons/search.svg', { width: 24, height: 24 })
     if (!this.textures.exists('chat-bubble-icon')) this.load.svg('chat-bubble-icon', '/chat-icons/chat-bubble.svg', { width: 24, height: 24 })
+    if (!this.cache.audio.exists('typing-click')) this.load.audio('typing-click', '/typing-click.wav')
   }
 
   create() {
@@ -272,6 +273,9 @@ export default class ChatScene extends Phaser.Scene {
         }
         text.setText(message.slice(0, index + 1))
         index += 1
+        if (index % 3 === 1 && this.cache.audio.exists('typing-click')) {
+          this.sound.play('typing-click', { volume: 0.18 })
+        }
         this.layoutTranscript()
         this.time.delayedCall(16, typeCharacter)
       }
@@ -340,6 +344,9 @@ export default class ChatScene extends Phaser.Scene {
         if (!this.scene.isActive()) return
         if (index >= message.length) { onComplete(); return }
         text.setText(message.slice(0, ++index))
+        if (index % 3 === 1 && this.cache.audio.exists('typing-click')) {
+          this.sound.play('typing-click', { volume: 0.18 })
+        }
         text.setAlpha(1)
         this.layoutTranscript()
         this.time.delayedCall(13, typeCharacter)

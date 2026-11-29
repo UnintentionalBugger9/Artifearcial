@@ -32,6 +32,7 @@ export default class StartScene extends Phaser.Scene {
     if (!this.textures.exists('ending-awake')) this.load.image('ending-awake', '/ending/guy%20woken%20up.png')
     if (!this.textures.exists('plus-icon')) this.load.svg('plus-icon', '/start/plus.svg')
     if (!this.textures.exists('microphone-icon')) this.load.svg('microphone-icon', '/start/microphone.svg')
+    if (!this.cache.audio.exists('typing-click')) this.load.audio('typing-click', '/typing-click.wav')
   }
 
   create() {
@@ -184,6 +185,9 @@ export default class StartScene extends Phaser.Scene {
         this.promptText += prompt.text[character++]
         this.prompt.setText(this.promptText)
         this.cursor.setPosition(this.prompt.x + this.prompt.width + 1, this.cursor.y)
+        if (character % 2 === 0 && this.cache.audio.exists('typing-click')) {
+          this.sound.play('typing-click', { volume: 0.15 })
+        }
         this.time.delayedCall(58, typeNext)
       } else {
         this.time.delayedCall(2350, eraseNext)
