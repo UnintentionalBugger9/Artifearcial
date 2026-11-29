@@ -32,7 +32,6 @@ export default class ChatScene extends Phaser.Scene {
   preload() {
     if (!this.textures.exists('chat-search')) this.load.svg('chat-search', '/chat-icons/search.svg', { width: 24, height: 24 })
     if (!this.textures.exists('chat-bubble-icon')) this.load.svg('chat-bubble-icon', '/chat-icons/chat-bubble.svg', { width: 24, height: 24 })
-    if (!this.cache.audio.exists('typing-click')) this.load.audio('typing-click', '/typing-click.wav')
   }
 
   create() {
@@ -250,7 +249,7 @@ export default class ChatScene extends Phaser.Scene {
     this.createAssistantItem(message, color)
   }
 
-  showAssistant(message, color, onComplete = () => {}) {
+  showAssistant(message, color, onComplete = () => { }) {
     const typing = this.showTyping()
     this.time.delayedCall(780, () => {
       this.tweens.killTweensOf(typing.text)
